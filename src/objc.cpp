@@ -117,6 +117,10 @@ void touch_event(CPU*c,int ph,float x,float y){static uint32_t t,ev,set;if(!t){t
   Obj*o=O(t);if(ph==0){o->a[0]=f2u_(x);o->a[1]=f2u_(y);}o->a[2]=o->a[0];o->a[3]=o->a[1];o->a[0]=f2u_(x);o->a[1]=f2u_(y);o->x=ph;
   static const char*n[]={"touchesBegan:withEvent:","touchesMoved:withEvent:","","touchesEnded:withEvent:","touchesCancelled:withEvent:"};msg(c,view_,n[ph],{set,ev});}
 extern bool g_active;static bool was=true;
+// device rotation: 1 portrait, 2 upside down, 3/4 landscape (UIInterfaceOrientation)
+void app_orient(CPU*c,int o){msg(c,rootvc,"shouldAutorotateToInterfaceOrientation:",{(uint32_t)o});}
+// rotation the game is really drawing in (it can be locked in Options): 3 portrait, 2 upside down, 1/0 landscape
+int app_orientation(CPU*c){return (int)call(c,0xe99c0,{0x112218});}
 H(h_UIApplicationMain);
 void app_main(CPU*c){h_UIApplicationMain(c);}
 H(h_UIApplicationMain){logf_("UIApplicationMain");uint32_t K[8];for(int i=0;i<8;i++)K[i]=R32(CLASSLIST+4*i);

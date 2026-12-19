@@ -12,7 +12,7 @@ ignored by git and are never put in the builds; each player supplies their own c
 3. Download `Robocalypse-Windows` and `Robocalypse-Android`.
 
 ## Play on Windows
-Put `Robocalypse.ipa` and `music.pak` next to `Robocalypse.exe`. F11 = full screen, R = flip the screen.
+Put `Robocalypse.ipa` and `music.pak` next to `Robocalypse.exe`. F11 = full screen, R = switch between landscape and portrait.
 Saves are in the `save` folder. Settings are in `robocalypse.ini`.
 
 ## Play on Android (64-bit, Android 5+)
@@ -24,9 +24,9 @@ in the Files app put `Robocalypse.ipa` (the original game) and `music.pak` in th
 Apple only lets approved apps use multicast, so automatic lobby discovery does not work on iPhone: set `peer=` in
 `robocalypse.ini` on the iPhone AND on the other device, then use Multiplayer -> Local.
 
-## Portrait
-Turn the phone upright (auto-rotate, or rotation locked to portrait). In missions the battlefield is on top with the
-stats panel and minimap under it. Menus and pop-ups use the full width. On PC, make the window tall.
+## Portrait and landscape
+The game has its own screens for both. Rotate the phone (auto-rotate on, or locked to portrait) and it switches, even in
+the middle of a mission. On PC press R to swap, or make the window taller than it is wide.
 
 ## Crossplay
 * Same Wi-Fi: Multiplayer -> Local -> one player taps Create, the others tap Join. Allow the game through
