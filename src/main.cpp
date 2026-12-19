@@ -17,8 +17,16 @@
 #endif
 int game_main(const std::string&ipa);void gl_quad(int,int,int);void gl_rebind();void gl_raw(const char*);void gl_map(int,int,int,float,float,float&,float&);
 extern std::vector<std::string> g_peers;extern std::string g_bind;extern uint8_t g_mac[6];bool g_active=true;void app_orient(CPU*,int);int app_orientation(CPU*);void app_resized(int,int);
+extern float g_zoom,g_zoom_want;bool cam_ready(CPU*);void dialog_touch(float&,float&);void cam_move(CPU*,float,float);bool cmd_available(CPU*,const char*);bool cmd_press(CPU*,const char*);void gl_fit(int,int,int,float&,float&,float&);
+#if defined(__ANDROID__)||defined(IOS)
+static bool PC=false;
+#else
+static bool PC=true; // -phone: try the phone controls and layout on a computer
+#endif
 static SDL_Window*W;static SDL_GLContext GC;static int ori=0,dev=0;static int winw=960,winh=640;static bool quit=false;static std::string shot;
 struct Cmd{double t;std::string op;float x,y;std::string a;};static std::vector<Cmd> script;static double t0;
+// testing: timed input from a file (-script), or commands appended to a file while the game runs (-live)
+static std::string live;static void addcmd(const char*l,double base){Cmd k;char op[32]="",p1[128]="";k.x=k.y=0;if(sscanf(l,"%lf %31s %127s %f",&k.t,op,p1,&k.y)<2)return;k.t+=base;k.op=op;k.a=p1;k.x=(float)atof(p1);if(k.op=="tap"||k.op=="wtap"){bool w=k.op[0]=='w';k.op=w?"wdown":"down";script.push_back(k);k.op=w?"wup":"up";k.t+=0.15;}script.push_back(k);if(base>0)std::stable_sort(script.begin(),script.end(),[](const Cmd&a,const Cmd&b){return a.t<b.t;});}
 void*plat_glproc(const char*n){return SDL_GL_GetProcAddress(n);}
 void plat_sleep(int ms){SDL_Delay(ms);}
 static void cb(void*,Uint8*o,int n){audio_mix((int16_t*)o,n/4);}
@@ -41,13 +49,33 @@ bool plat_init(){
   measure();
   SDL_AudioSpec s;memset(&s,0,sizeof s);s.freq=44100;s.format=AUDIO_S16SYS;s.channels=2;s.samples=1024;s.callback=cb;if(SDL_OpenAudio(&s,0))logf_("audio: %s",SDL_GetError());else SDL_PauseAudio(0);
   t0=now_ns()/1e9;return true;}
-static void tp(CPU*c,int ph,float x,float y){int w,h;SDL_GetWindowSize(W,&w,&h);float gx,gy;gl_map(w,h,ori,x,y,gx,gy);touch_event(c,ph,gx,gy);}
-bool plat_pump(CPU*c){static bool down=false;SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
+static void tp(CPU*c,int ph,float x,float y){int w,h;SDL_GetWindowSize(W,&w,&h);float gx,gy;gl_map(w,h,ori,x,y,gx,gy);if(ph==0)dialog_touch(gx,gy);touch_event(c,ph,gx,gy);}
+// ---- PC only: keyboard and mouse on the battlefield. W A S D / arrows and the middle button move the camera, the wheel zooms.
+// A and D are also commands (attack, defend): a quick tap gives the command, holding the key moves the camera.
+struct Key{bool on=false,pan=false;uint32_t t=0;};static std::map<int,Key> keys;static bool mid=false;static const uint32_t HOLD=200;
+static void release(){keys.clear();mid=false;}
+static const char*cmd(int k){return k==SDLK_a?"Action":k==SDLK_d?"Defend":nullptr;}
+static float units(float&x,float&y){int w,h;SDL_GetWindowSize(W,&w,&h);float s;gl_fit(w,h,ori,x,y,s);return s;}
+static void camera(CPU*c){static uint32_t last=0;uint32_t n=SDL_GetTicks();float dt=std::min(n-last,60u)/1000.f;last=n;if(!cam_ready(c))return;
+  bool other=false;for(int k:{SDLK_w,SDLK_s})if(keys[k].on)other=true;
+  auto on=[&](int a,int b){Key&k=keys[a];if(k.on&&!k.pan&&(other||n-k.t>=HOLD||!cmd(a)||!cmd_available(c,cmd(a))))k.pan=true;return (k.on&&k.pan)||keys[b].on;};
+  float x=(float)on(SDLK_d,SDLK_RIGHT)-(float)on(SDLK_a,SDLK_LEFT),y=(float)on(SDLK_s,SDLK_DOWN)-(float)on(SDLK_w,SDLK_UP);if(x&&y){x*=.7071f;y*=.7071f;}
+  if(x||y)cam_move(c,x*380*dt,y*380*dt);}
+static void key(CPU*c,int k,bool dn){Key&q=keys[k];if(dn){if(q.on)return;q.on=true;q.pan=false;q.t=SDL_GetTicks();if(k==SDLK_c&&cam_ready(c))cmd_press(c,"ClearAll");return;}
+  if(q.on&&!q.pan&&cmd(k)&&cam_ready(c))cmd_press(c,cmd(k));q.on=false;}
+static void wheel(CPU*c,float d,float mx,float my){if(!cam_ready(c)||!d)return;float x0,y0,s=units(x0,y0),z=g_zoom_want;g_zoom_want=std::min(2.2f,std::max(.7f,z*powf(.88f,d)));
+  // keep the spot under the pointer where it is
+  int w,h;SDL_GetWindowSize(W,&w,&h);bool land=ori<2;float gx=(mx-x0)/s,gy=(my-y0)/s;float cx=land?160+(g_lh-160)/2.f:g_lw/2.f,cy=land?g_lw/2.f:160+(g_lh-160)/2.f;if((land?gx:gy)<160)return;
+  float k=(z-g_zoom_want)/g_zoom;cam_move(c,(gx-cx)*k,(gy-cy)*k);}
+bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
     case SDL_QUIT:quit=true;break;
-    case SDL_MOUSEBUTTONDOWN:if(e.button.button==1&&!down){down=true;tp(c,0,(float)e.button.x,(float)e.button.y);}break;
-    case SDL_MOUSEMOTION:if(down)tp(c,1,(float)e.motion.x,(float)e.motion.y);break;
-    case SDL_MOUSEBUTTONUP:if(e.button.button==1&&down){down=false;tp(c,3,(float)e.button.x,(float)e.button.y);}break;
-    case SDL_KEYDOWN:if(e.key.keysym.sym==SDLK_F11){static bool fs=false;fs=!fs;SDL_SetWindowFullscreen(W,fs?SDL_WINDOW_FULLSCREEN_DESKTOP:0);}if(e.key.keysym.sym==SDLK_r&&!e.key.repeat){int w,h;SDL_GetWindowSize(W,&w,&h);SDL_SetWindowSize(W,h,w);}break;
+    case SDL_MOUSEWHEEL:if(PC){int mx,my;SDL_GetMouseState(&mx,&my);wheel(c,(float)(e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-e.wheel.y:e.wheel.y),(float)mx,(float)my);}break;
+    case SDL_WINDOWEVENT:if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)release();break;
+    case SDL_KEYUP:if(PC)key(c,e.key.keysym.sym,false);break;
+    case SDL_MOUSEBUTTONDOWN:if(PC&&e.button.button==2)mid=true;if(e.button.button==1&&!down){down=true;tp(c,0,(float)e.button.x,(float)e.button.y);}break;
+    case SDL_MOUSEMOTION:if(mid){float x,y,u=units(x,y);cam_move(c,-e.motion.xrel/u,-e.motion.yrel/u);}if(down)tp(c,1,(float)e.motion.x,(float)e.motion.y);break;
+    case SDL_MOUSEBUTTONUP:if(e.button.button==2)mid=false;if(e.button.button==1&&down){down=false;tp(c,3,(float)e.button.x,(float)e.button.y);}break;
+    case SDL_KEYDOWN:if(e.key.keysym.sym==SDLK_F11){static bool fs=false;fs=!fs;SDL_SetWindowFullscreen(W,fs?SDL_WINDOW_FULLSCREEN_DESKTOP:0);}if(PC&&!e.key.repeat&&!(e.key.keysym.mod&(KMOD_CTRL|KMOD_ALT|KMOD_GUI)))key(c,e.key.keysym.sym,true);if(e.key.keysym.sym==SDLK_F10&&!e.key.repeat){int w,h;SDL_GetWindowSize(W,&w,&h);SDL_SetWindowSize(W,h,w);}break;
 #if defined(__ANDROID__)||defined(IOS)
     case SDL_APP_WILLENTERBACKGROUND:g_active=false;break;case SDL_APP_DIDENTERFOREGROUND:g_active=true;break;
 #endif
@@ -57,15 +85,19 @@ bool plat_pump(CPU*c){static bool down=false;SDL_Event e;while(SDL_PollEvent(&e)
   while(!g_active&&!quit){while(SDL_PollEvent(&e)){if(e.type==SDL_APP_DIDENTERFOREGROUND)g_active=true;if(e.type==SDL_QUIT)quit=true;}SDL_Delay(50);}
 #endif
   // tell the game which way up we are; it picks its own portrait or landscape screens
-  {int w,h;SDL_GetWindowSize(W,&w,&h);int d=h>w?1:4;static int pw=0,ph=0,again=0;
+  {int w,h;SDL_GetWindowSize(W,&w,&h);int d=h>w?1:PC?3:4; /* the other landscape puts the panels on the left: units on top, map below */static int pw=0,ph=0,again=0;
    if(w>0&&h>0&&(w!=pw||h!=ph)){if(pw&&!(w==ph&&h==pw)){int ow=g_lw,oh=g_lh;float os=g_scale;measure();if(ow!=g_lw||oh!=g_lh||os!=g_scale){gl_drawable(g_lw,g_lh);gl_projection();app_resized(ow,oh);again=4;}}pw=w;ph=h;}
-   if(again&&--again==2)app_orient(c,d==1?4:1);          // turning it away and back makes the game lay its screens out afresh
+   if(again&&--again==2)app_orient(c,d==1?(PC?3:4):1);          // turning it away and back makes the game lay its screens out afresh
    if(w>0&&h>0&&(d!=dev||again==1)){dev=d;again=0;app_orient(c,d);}ori=app_orientation(c)&3;}
-  double t=now_ns()/1e9-t0;while(!script.empty()&&script[0].t<=t){Cmd k=script[0];script.erase(script.begin());if(k.op=="down")touch_event(c,0,k.x,k.y);else if(k.op=="move")touch_event(c,1,k.x,k.y);else if(k.op=="up")touch_event(c,3,k.x,k.y);else if(k.op=="wdown")tp(c,0,k.x,k.y);else if(k.op=="wmove")tp(c,1,k.x,k.y);else if(k.op=="wup")tp(c,3,k.x,k.y);else if(k.op=="size")SDL_SetWindowSize(W,(int)k.x,(int)k.y);else if(k.op=="raw"){gl_raw(k.a.c_str());logf_("raw %s orient %d",k.a.c_str(),app_orientation(c));}else if(k.op=="shot")shot=k.a;else if(k.op=="quit")quit=true;}
+  if(!live.empty()){static long pos=0;if(FILE*f=fopen(live.c_str(),"r")){fseek(f,pos,SEEK_SET);char l[256];while(fgets(l,256,f)&&strchr(l,'\n')){pos=ftell(f);addcmd(l,now_ns()/1e9-t0);}fclose(f);}}
+  double t=now_ns()/1e9-t0;while(!script.empty()&&script[0].t<=t){Cmd k=script[0];script.erase(script.begin());if(k.op=="down")touch_event(c,0,k.x,k.y);else if(k.op=="move")touch_event(c,1,k.x,k.y);else if(k.op=="up")touch_event(c,3,k.x,k.y);else if(k.op=="wdown")tp(c,0,k.x,k.y);else if(k.op=="wmove")tp(c,1,k.x,k.y);else if(k.op=="wup")tp(c,3,k.x,k.y);else if(k.op=="key"||k.op=="unkey"){SDL_Event q;memset(&q,0,sizeof q);q.type=k.op=="key"?SDL_KEYDOWN:SDL_KEYUP;q.key.keysym.sym=k.a[0];SDL_PushEvent(&q);}
+    else if(k.op=="wheel"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_MOUSEWHEEL;q.wheel.y=(int)k.x;SDL_PushEvent(&q);}
+    else if(k.op=="mid"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONDOWN;q.button.button=2;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEMOTION;q.motion.xrel=(int)k.x;q.motion.yrel=(int)k.y;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONUP;q.button.button=2;SDL_PushEvent(&q);}
+    else if(k.op=="size")SDL_SetWindowSize(W,(int)k.x,(int)k.y);else if(k.op=="raw"){gl_raw(k.a.c_str());logf_("raw %s orient %d",k.a.c_str(),app_orientation(c));}else if(k.op=="shot")shot=k.a;else if(k.op=="quit")quit=true;}
   return !quit;}
 void plat_present(){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);
   if(!shot.empty()){gl_dump(shot.c_str(),w,h);logf_("shot %s",shot.c_str());shot.clear();}SDL_GL_SwapWindow(W);gl_rebind();}
-static void loadini(const std::string&p){FILE*f=fopen(p.c_str(),"r");if(!f)return;char b[512];while(fgets(b,sizeof b,f)){std::string s=b;while(!s.empty()&&isspace((unsigned char)s.back()))s.pop_back();size_t q=s.find('=');if(q==std::string::npos||s[0]=='#')continue;std::string k=s.substr(0,q),v=s.substr(q+1);if(k=="peer"&&!v.empty())g_peers.push_back(v);if(k=="bind")g_bind=v;if(k=="verbose")g_verbose=atoi(v.c_str())!=0;if(k=="name")SDL_setenv("ROBO_NAME",v.c_str(),1);}fclose(f);}
+static void loadini(const std::string&p){FILE*f=fopen(p.c_str(),"r");if(!f)return;char b[512];while(fgets(b,sizeof b,f)){std::string s=b;while(!s.empty()&&isspace((unsigned char)s.back()))s.pop_back();size_t q=s.find('=');if(q==std::string::npos||s[0]=='#')continue;std::string k=s.substr(0,q),v=s.substr(q+1);if(k=="peer"&&!v.empty())g_peers.push_back(v);if(k=="bind")g_bind=v;if(k=="zoom"&&PC&&atof(v.c_str())>0)g_zoom=g_zoom_want=std::min(2.2f,std::max(.7f,(float)atof(v.c_str())));if(k=="verbose")g_verbose=atoi(v.c_str())!=0;if(k=="name")SDL_setenv("ROBO_NAME",v.c_str(),1);}fclose(f);}
 int main(int argc,char**argv){std::string ipa,dir;
 #ifdef __ANDROID__
   dir=SDL_AndroidGetExternalStoragePath();g_save=SDL_AndroidGetInternalStoragePath();ipa=dir+"/Robocalypse.ipa";
@@ -76,9 +108,12 @@ int main(int argc,char**argv){std::string ipa,dir;
 #else
   char*b=SDL_GetBasePath();dir=b?b:"./";g_save=dir+"save";ipa=dir+"Robocalypse.ipa";
 #endif
+  if(PC)g_zoom=g_zoom_want=1.3f;
   loadini(dir+"/robocalypse.ini");
   for(int i=1;i<argc;i++){std::string a=argv[i];if(a=="-v")g_verbose=true;else if(a=="-save"&&i+1<argc)g_save=argv[++i];else if(a=="-peer"&&i+1<argc)g_peers.push_back(argv[++i]);else if(a=="-bind"&&i+1<argc)g_bind=argv[++i];else if(a=="-win"&&i+2<argc){winw=atoi(argv[++i]);winh=atoi(argv[++i]);}
-    else if(a=="-script"&&i+1<argc){FILE*f=fopen(argv[++i],"r");char l[256];while(f&&fgets(l,256,f)){Cmd k;char op[32]="",p1[128]="";k.x=k.y=0;if(sscanf(l,"%lf %31s %127s %f",&k.t,op,p1,&k.y)>=2){k.op=op;k.a=p1;k.x=(float)atof(p1);if(k.op=="tap"){k.op="down";script.push_back(k);k.op="up";k.t+=0.15;}script.push_back(k);}}if(f)fclose(f);}
+    else if(a=="-phone"){PC=false;g_zoom=g_zoom_want=1;}
+    else if(a=="-live"&&i+1<argc)live=argv[++i];
+    else if(a=="-script"&&i+1<argc){FILE*f=fopen(argv[++i],"r");char l[256];while(f&&fgets(l,256,f))addcmd(l,0);if(f)fclose(f);}
     else ipa=a;}
 #ifdef _WIN32
   _mkdir(g_save.c_str());

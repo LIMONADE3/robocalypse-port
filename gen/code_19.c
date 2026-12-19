@@ -961,7 +961,8 @@ r[3]=R32(r[0]);
 r[3]=R32(r[3]+0x2cu);
 calli(c,r[3]); return;
 }
-void f_c0800(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_c0800(CPU*);
+void g_c0800(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-12;W32(t+0,r[4]);W32(t+4,r[7]);W32(t+8,r[14]);r[13]-=12;}
 r[7]=r[13]+0x4u;
 r[13]=r[13]-0x24u;
@@ -997,7 +998,9 @@ calli(c,R32(r[3]+0x1cu));
 r[13]=r[7]-0x4u;
 {uint32_t t=r[13];r[13]+=12;r[4]=R32(t+0);r[7]=R32(t+4);}return;
 }
-void f_c0890(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void f_c0800(CPU*c){o_c0800(c);}
+void o_c0890(CPU*);
+void g_c0890(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-12;W32(t+0,r[4]);W32(t+4,r[7]);W32(t+8,r[14]);r[13]-=12;}
 r[7]=r[13]+0x4u;
 r[9]=0x10b7acu;
@@ -1020,6 +1023,7 @@ r[3]=R32(r[3]+0x24u);
 {uint32_t t=r[13];r[13]+=12;r[4]=R32(t+0);r[7]=R32(t+4);r[14]=R32(t+8);}
 calli(c,r[3]); return;
 }
+void f_c0890(CPU*c){o_c0890(c);}
 void f_c08f4(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-20;W32(t+0,r[4]);W32(t+4,r[5]);W32(t+8,r[6]);W32(t+12,r[7]);W32(t+16,r[14]);r[13]-=20;}
 r[7]=r[13]+0xcu;
@@ -4575,7 +4579,8 @@ W32(r[0]+0x14u,r[4]);
 W32(r[0]+0x18u,r[5]);
 goto L_c3f18;
 }
-void f_c3f5c(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_c3f5c(CPU*);
+void g_c3f5c(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-16;W32(t+0,r[4]);W32(t+4,r[5]);W32(t+8,r[7]);W32(t+12,r[14]);r[13]-=16;}
 r[7]=r[13]+0x8u;
 r[4]=r[0];
@@ -4607,6 +4612,7 @@ W32(r[4]+0x4u,r[12]);
 W32(r[4]+0x68u,r[0]);
 {uint32_t t=r[13];r[13]+=16;r[4]=R32(t+0);r[5]=R32(t+4);r[7]=R32(t+8);}return;
 }
+void f_c3f5c(CPU*c){o_c3f5c(c);}
 void f_c3fd8(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-20;W32(t+0,r[4]);W32(t+4,r[5]);W32(t+8,r[6]);W32(t+12,r[7]);W32(t+16,r[14]);r[13]-=20;}
 r[7]=r[13]+0xcu;

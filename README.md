@@ -12,7 +12,20 @@ ignored by git and are never put in the builds; each player supplies their own c
 3. Download `Robocalypse-Windows` and `Robocalypse-Android`.
 
 ## Play on Windows
-Put `Robocalypse.ipa` and `music.pak` next to `Robocalypse.exe`. F11 = full screen, R = switch between landscape and portrait.
+Put `Robocalypse.ipa` and `music.pak` next to `Robocalypse.exe`. F11 = full screen, F10 = switch between landscape and portrait.
+
+PC controls in a mission:
+
+| Input | What it does |
+|---|---|
+| W A S D or arrow keys | move the camera |
+| drag with the middle mouse button | move the camera |
+| mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
+| A (quick tap) | Action flag |
+| D (quick tap) | Defend flag |
+| C | Clear flags |
+
+A and D do both jobs: a quick tap is the command, holding the key moves the camera.
 Saves are in the `save` folder. Settings are in `robocalypse.ini`.
 
 ## Play on Android (64-bit, Android 5+)

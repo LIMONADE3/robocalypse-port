@@ -6330,11 +6330,13 @@ return;
 void f_bf64c(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 return;
 }
-void f_bf650(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_bf650(CPU*);
+void g_bf650(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 W32(r[0]+0xdcu,r[1]);
 W32(r[0]+0xe0u,r[2]);
 return;
 }
+void f_bf650(CPU*c){o_bf650(c);}
 void f_bf65c(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-8;W32(t+0,r[7]);W32(t+4,r[14]);r[13]-=8;}
 r[7]=r[13]+0x0u;
