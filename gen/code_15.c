@@ -7199,12 +7199,14 @@ r[3]=R32(r[0]);
 r[3]=R32(r[3]+0x44u);
 calli(c,r[3]); return;
 }
-void f_9b100(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_9b100(CPU*);
+void g_9b100(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[1]=0xf74a4u;
 r[3]=R32(r[1]);
 W8(r[3]+0x1cu,r[0]);
 return;
 }
+void f_9b100(CPU*c){o_9b100(c);}
 void f_9b114(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[0]=0x1040d8u;
 r[0]=R32(r[0]);

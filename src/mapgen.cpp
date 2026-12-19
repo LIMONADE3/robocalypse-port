@@ -99,7 +99,7 @@ bool mapgen(int id,uint32_t seed,int players,int tries,const std::function<bool(
           if(clear(t,RX[i],RY[i])){int bd=1<<30;Pt b2=t;for(int dy=-5;dy<=5;dy++)for(int dx=-5;dx<=5;dx++){Pt c{t.x+dx,t.y+dy};if(c.x<1||c.y<2||c.x>W-2||c.y>H-2||isused(c,RX[i],RY[i]))continue;int cl=clear(c,RX[i],RY[i])*1000+dx*dx+dy*dy;if(cl<bd){bd=cl;b2=c;}}t=b2;if(bd>=1000)bad+=i==0?8:i<4?3:1;}
           mark(t,RX[i],RY[i]);}}
     // neutral flags: spread out
-    std::vector<Pt> flags{bt[0][1],bt[1][1]};int want=std::max(4,W*H/560)-2;if(getenv("ROBO_Z"))want=atoi(getenv("ROBO_Z"));
+    std::vector<Pt> flags{bt[0][1],bt[1][1]};int want=std::max(4,W*H/560)-2;
     auto dist2=[](Pt a,Pt b){return (a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y);};
     auto near=[&](Pt c){int d=1<<30;for(Pt f:flags)for(int k=0;k<4;k++){Pt e=img(f,k);d=std::min(d,dist2(c,e));}Pt m=img(c,1);d=std::min(d,dist2(c,m));m=img(c,2);d=std::min(d,dist2(c,m));return d;};
     while((int)flags.size()<want+2){int bd=0;Pt bp{0,0};for(int c=0;c<160;c++){Pt t{r.in(3,W-4),r.in(4,H-5)};if(clear(t,2,2)||isused(t,3,3))continue;int d=near(t);if(d>bd){bd=d;bp=t;}}if(bd<81)break;flags.push_back(bp);mark(bp,2,2);}

@@ -1,0 +1,136 @@
+// The screens of "New" mode: mode choice, games nearby, lobby with colour picker. Painted into one picture with the game's own art and fonts.
+#include "rt.h"
+#include "lobby.h"
+#include "match.h"
+#include <algorithm>
+#include <atomic>
+#include <thread>
+#include <stdlib.h>
+void gl_pvrtc(const uint8_t*src,uint32_t len,int w,int h,bool two,std::vector<uint8_t>&out);void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,float x1,float y1);
+static const std::string DB="/data/db/";
+static std::vector<BoardRow> board;bool paused();bool mission_top();extern bool g_pc;
+struct Img{int w=0,h=0;std::vector<uint8_t> p;};
+static uint32_t u4(const std::vector<uint8_t>&b,size_t o){return o+4<=b.size()?b[o]|b[o+1]<<8|b[o+2]<<16|(uint32_t)b[o+3]<<24:0;}
+static Img decode(const std::vector<uint8_t>&b){Img m;uint32_t hd=u4(b,0),f=u4(b,16)&255;int h=(int)u4(b,4),w=(int)u4(b,8);if(w<1||h<1||w>2048||h>2048)return m;m.w=w;m.h=h;m.p.assign((size_t)w*h*4,0);
+  if(f==0x18||f==0x19){gl_pvrtc(b.data()+hd,(uint32_t)(b.size()-hd),w,h,f==0x18,m.p);return m;}
+  for(size_t i=0;i<(size_t)w*h&&hd+2*i+1<b.size();i++){uint32_t v=b[hd+2*i]|b[hd+2*i+1]<<8;uint8_t*o=&m.p[4*i];if(f==0x10){o[0]=(uint8_t)((v>>12)*17);o[1]=(uint8_t)((v>>8&15)*17);o[2]=(uint8_t)((v>>4&15)*17);o[3]=(uint8_t)((v&15)*17);}else{auto x=[](uint32_t q){return (uint8_t)(q<<3|q>>2);};o[0]=x(v>>11);o[1]=x(v>>6&31);o[2]=x(v>>1&31);o[3]=v&1?255:0;}}return m;}
+static const Img&art(const std::string&file){static std::map<std::string,Img> all;auto i=all.find(file);if(i!=all.end())return i->second;std::vector<uint8_t> b;Img m;if(vfs_read(APPDIR+file,b))m=decode(b);return all[file]=m;}
+static const Img&ui(int n){return art(DB+"ui/pvr/"+std::to_string(n)+".pvr");}
+struct R4{float x,y,w,h;bool has(float X,float Y)const{return X>=x&&Y>=y&&X<x+w&&Y<y+h;}};
+// ---------------------------------------------------------------- canvas; everything is given in units, S pixels each
+static std::vector<uint8_t> cv;static int cw=0,ch=0;static float S=1,W=480,H=320;
+static void put(uint8_t*d,const float*c,float a){if(a<=0)return;float da=d[3]/255.f,oa=a+da*(1-a);for(int k=0;k<3;k++)d[k]=(uint8_t)std::min(255.f,(c[k]*a+d[k]*da*(1-a))/oa+.5f);d[3]=(uint8_t)(oa*255+.5f);}
+// part of a picture, stretched, smooth. mul: colour multiplier
+static void pic(const Img&m,R4 s,R4 d,float alpha=1,uint32_t mul=0xffffff){if(!m.w)return;int x0=std::max(0,(int)lrintf(d.x*S)),y0=std::max(0,(int)lrintf(d.y*S)),x1=std::min(cw,(int)lrintf((d.x+d.w)*S)),y1=std::min(ch,(int)lrintf((d.y+d.h)*S));float kx=s.w/(d.w*S),ky=s.h/(d.h*S),M[3]={(mul&255)/255.f,(mul>>8&255)/255.f,(mul>>16&255)/255.f};
+  int nx=std::max(1,(int)(kx+.4f)),ny=std::max(1,(int)(ky+.4f)); // shrinking: average several samples
+  for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){float c[4]={0,0,0,0};for(int j=0;j<ny;j++)for(int i=0;i<nx;i++){float u=s.x+(x+(i+.5f)/nx-d.x*S)*kx-.5f,v=s.y+(y+(j+.5f)/ny-d.y*S)*ky-.5f;u=std::min(std::max(u,s.x),s.x+s.w-1);v=std::min(std::max(v,s.y),s.y+s.h-1);int a=(int)u,b=(int)v,a2=std::min(a+1,(int)(s.x+s.w)-1),b2=std::min(b+1,(int)(s.y+s.h)-1);float fu=u-a,fv=v-b;
+        const uint8_t*q[4]={&m.p[4*((size_t)b*m.w+a)],&m.p[4*((size_t)b*m.w+a2)],&m.p[4*((size_t)b2*m.w+a)],&m.p[4*((size_t)b2*m.w+a2)]};float w[4]={(1-fu)*(1-fv),fu*(1-fv),(1-fu)*fv,fu*fv};for(int k=0;k<4;k++){float al=w[k]*q[k][3]/255.f;for(int z=0;z<3;z++)c[z]+=al*q[k][z];c[3]+=al;}}
+    if(c[3]<=0.002f)continue;float C[3];for(int z=0;z<3;z++)C[z]=c[z]/c[3]*M[z];put(&cv[4*((size_t)y*cw+x)],C,std::min(1.f,c[3]/(nx*ny))*alpha);}}
+// a frame of any size from a picture: corners keep their shape
+static void frame(const Img&m,R4 s,R4 d,float e,float k,float alpha=1,uint32_t mul=0xffffff){float o=e*k,sx[4]={s.x,s.x+e,s.x+s.w-e,s.x+s.w},sy[4]={s.y,s.y+e,s.y+s.h-e,s.y+s.h},dx[4]={d.x,d.x+o,d.x+d.w-o,d.x+d.w},dy[4]={d.y,d.y+o,d.y+d.h-o,d.y+d.h};
+  for(int j=0;j<3;j++)for(int i=0;i<3;i++)pic(m,{sx[i],sy[j],sx[i+1]-sx[i],sy[j+1]-sy[j]},{dx[i],dy[j],dx[i+1]-dx[i],dy[j+1]-dy[j]},alpha,mul);}
+static void box(R4 d,uint32_t rgb,float a){int x0=std::max(0,(int)lrintf(d.x*S)),y0=std::max(0,(int)lrintf(d.y*S)),x1=std::min(cw,(int)lrintf((d.x+d.w)*S)),y1=std::min(ch,(int)lrintf((d.y+d.h)*S));float c[3]={(float)(rgb&255),(float)(rgb>>8&255),(float)(rgb>>16&255)};for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)put(&cv[4*((size_t)y*cw+x)],c,a);}
+// ---------------------------------------------------------------- text
+struct Glyph{short u,v,w,h,ox,oy,adv;};struct Font{std::map<int,Glyph> g;const Img*m;int h;};
+static Font&font(){static Font f;static bool got=false;if(got)return f;got=true;std::string b=APPDIR+std::string("/data/fonts/grilled");f.m=&art("/data/fonts/grilled.pvr");f.h=27;std::vector<uint8_t> d;if(!vfs_read(b+".ff",d))return f;f.h=(int)u4(d,0);uint32_t n=u4(d,4);
+  for(uint32_t i=0;i<n&&i<9;i++){size_t o=24+12*i;int a=(int)u4(d,o),z=(int)u4(d,o+4);size_t at=o+8+u4(d,o+8);for(int c=a;c<=z;c++,at+=14){if(at+14>d.size())break;Glyph q;memcpy(&q,&d[at],14);f.g[c]=q;}}return f;}
+static std::vector<int> utf(const std::string&s){std::vector<int> o;for(size_t i=0;i<s.size();){uint8_t b=(uint8_t)s[i++];int c=b,n=0;if(b>=0xf0){c=b&7;n=3;}else if(b>=0xe0){c=b&15;n=2;}else if(b>=0xc0){c=b&31;n=1;}while(n--&&i<s.size())c=c<<6|(s[i++]&63);o.push_back(font().g.count(c)?c:'?');}return o;}
+static float width(const std::string&s,float k){float x=0;for(int c:utf(s))x+=font().g[c].adv*k;return x;}
+static void text(const std::string&s,float x,float y,float k,int align=0,uint32_t mul=0xffffff,float alpha=1){Font&f=font();if(align)x-=width(s,k)*(align==1?.5f:1);y-=f.h*k/2;for(int c:utf(s)){Glyph&g=f.g[c];if(g.w>0)pic(*f.m,{(float)g.u,(float)g.v,(float)g.w,(float)g.h},{x+g.ox*k,y+g.oy*k,g.w*k,g.h*k},alpha,mul);x+=g.adv*k;}}
+static std::string fit(std::string s,float k,float w){while(s.size()>1&&width(s,k)>w){s.pop_back();while(!s.empty()&&((uint8_t)s.back()&0xc0)==0x80)s.pop_back();}return s;}
+static float para(const std::string&s,float x,float y,float w,float k,int align,uint32_t mul=0xffffff){std::string line,word;float lh=font().h*k*1.02f;auto flush=[&]{if(!line.empty())text(line,align==1?x+w/2:x,y+lh/2,k,align,mul);y+=lh;line.clear();};for(size_t i=0;i<=s.size();i++){if(i<s.size()&&s[i]!=' '){word+=s[i];continue;}if(!line.empty()&&width(line+" "+word,k)>w)flush();line+=(line.empty()?"":" ")+word;word.clear();}flush();return y;}
+// ---------------------------------------------------------------- widgets
+enum Screen{OFF,MODE,GAMES,LOBBY,RESULTS};static Screen screen=OFF;static int pick=-1;
+struct Btn{R4 r;int id;};static std::vector<Btn> btns;static int held=-1;
+enum{B_NEW=1,B_CLASSIC,B_BACK,B_CREATE,B_PREV,B_NEXT,B_ROLL,B_START,B_CLOSE,B_DONE,B_GAME=100,B_SLOT=200,B_SWATCH=300,B_COLOR=400};
+static void hit(R4 r,int id){btns.push_back({r,id});}
+static void button(const std::string&t,R4 r,int id,bool on=true,float k=.8f){int st=!on?2:held==id?1:0;static const R4 src[3]={{5,4,157,49},{5,59,157,50},{8,120,151,41}};frame(ui(13),src[st],r,16,std::min(.8f,r.h/49),1);float q=std::min(k,r.h*.62f/font().h*1.25f);while(q>.3f&&width(t,q)>r.w-14)q-=.03f;text(t,r.x+r.w/2,r.y+r.h/2,q,1,on?0xffffff:0x9a9a9a);if(on)hit(r,id);}
+static void stone(R4 r){frame(ui(19),{13,13,238,271},r,24,.6f);}
+static void inset(R4 r){box({r.x+2,r.y+2,r.w-4,r.h-4},0x0c1410,.62f);uint32_t e=0x6d8f8a;box({r.x+2,r.y+1,r.w-4,1},e,.8f);box({r.x+2,r.y+r.h-2,r.w-4,1},e,.8f);box({r.x+1,r.y+2,1,r.h-4},e,.8f);box({r.x+r.w-2,r.y+2,1,r.h-4},e,.8f);}
+static void title(const std::string&t){float w=std::min(W-70,std::max(170.f,width(t,.85f)+60));frame(ui(21),{16,14,383,93},{(W-w)/2,3,w,36},30,.36f);text(t,W/2,21,std::min(.85f,(w-40)/std::max(1.f,width(t,1))),1);}
+static void back(){const Img&m=ui(6);float k=std::max(W,H)/480;pic(m,{0,0,480,480},{(W-480*k)/2,(H-480*k)/2,480*k,480*k});}
+static void swatch(R4 r,int col,bool dim=false){float a=dim?.3f:1;box({r.x,r.y,r.w,r.h},0x101010,1);box({r.x+1.5f,r.y+1.5f,r.w-3,r.h-3},TEAMRGB[col],a);box({r.x+1.5f,r.y+1.5f,r.w-3,(r.h-3)*.42f},0xffffff,.22f*a);}
+// ---------------------------------------------------------------- map names and previews
+static std::string mapname(int id){static std::vector<std::string> n;if(n.empty()){n.push_back("");std::vector<uint8_t> b;if(vfs_read(APPDIR+DB+"mpmaps.bin",b)){std::string cur,last;for(size_t i=0;i+4<=b.size();i+=4){uint32_t v=u4(b,i);if(v>=32&&v<127)cur+=(char)v;else{if(cur.size()>2){if(cur.compare(0,5,"Mode:")==0)n.push_back(last);last=cur;}cur.clear();}}}}
+  return id>=1&&id<(int)n.size()?n[id]:"Map "+std::to_string(id);}
+struct Work{int map=0;uint32_t seed=0;int n=0;bool ok=false;std::atomic<bool> done{false};GenMap m;};static Work*cur=nullptr;static std::thread th;static Img mini;static bool miniNew=false;
+static void finish(){if(th.joinable())th.join();}
+static void want(int map,uint32_t seed,int n){n=std::max(2,n);if(cur&&cur->map==map&&cur->seed==seed&&cur->n==n)return;if(cur&&!cur->done)return; /* one at a time, the latest wish comes next */finish();delete cur;cur=new Work;cur->map=map;cur->seed=seed;cur->n=n;miniNew=false;
+  auto files=std::make_shared<std::map<std::string,std::vector<uint8_t>>>();char d[40];snprintf(d,40,"/data/missions/MP_%02d/",map);for(const char*f:{"gameplaymap.bin","pathfmap.bin","terrain1.scr","terrain2.scr","terrain/0.pvr","terrain/1.pvr","minimap/0.pvr","minimap/1.pvr"})vfs_read(APPDIR+std::string(d)+f,(*files)[f]);
+  Work*w=cur;th=std::thread([w,files]{w->ok=mapgen(w->map,w->seed,w->n,12,[&](const std::string&f,std::vector<uint8_t>&o){auto i=files->find(f);if(i==files->end()||i->second.empty()){if(i==files->end())logf_("map generator wants %s",f.c_str());return false;}o=i->second;return true;},w->m);w->done=true;});}
+GenMap&lobby_map(int map,uint32_t seed,int n,bool&ok){for(int k=0;k<3;k++){want(map,seed,n);finish();if(cur->map==map&&cur->seed==seed&&cur->n==std::max(2,n))break;}ok=cur->ok;return cur->m;}
+static void preview(R4 r,const match::Lobby&L,int n){want(L.map,L.seed,n);box(r,0x101010,1);bool ready=cur->done&&cur->map==L.map&&cur->seed==L.seed&&cur->n==std::max(2,n);R4 q={r.x+2,r.y+2,r.w-4,r.h-4};
+  if(!ready||!cur->ok){text(ready?"No map":"Making map...",r.x+r.w/2,r.y+r.h/2,.5f,1);return;}if(!miniNew){mini=decode(cur->m.mini0);miniNew=true;}pic(mini,{0,0,140,140},q);
+  // who starts where: the headquarters in the map's third list
+  const auto&b=cur->m.gameplay;size_t o=u4(b,12+4*2);int k=(int)u4(b,o);o+=4;int col[8],m=0;for(auto&s:L.s)if(s.kind)col[m++]=s.color;for(int i=0;i<k&&i<16&&o+28<=b.size();i++,o+=28){int x=(int)u4(b,o),y=(int)u4(b,o+4),ow=(int)u4(b,o+16);if(ow<1||ow>m)continue;float X=q.x+q.w*x/cur->m.w,Y=q.y+q.h*y/cur->m.h;swatch({X-5,Y-5,10,10},col[ow-1]);}}
+// ---------------------------------------------------------------- screens
+static std::string toast;static uint64_t toastAt=0;void ui_toast(const std::string&s){toast=s;toastAt=now_ns();}
+static void drawMode(){title("Multiplayer");bool wide=W>H;float w=std::min(W-16,460.f),x=(W-w)/2,hh=wide?100:150,y=wide?46:(H-2*hh-70)/2+10;static const char*const T[2]={"New","Classic"};static const char*const D[2]={"Up to 8 players and 8 colors. Every map is made fresh, four times as large and symmetrical. Each captured flag raises your unit limit by 6, without end.","The original game: 2 to 4 players on the 18 original maps."};
+  for(int i=0;i<2;i++){stone({x,y,w,hh});if(wide){button(T[i],{x+14,y+hh/2-26,150,52},B_NEW+i,true,1);inset({x+174,y+12,w-188,hh-24});para(D[i],x+184,y+18,w-208,.6f,0);}else{button(T[i],{x+w/2-85,y+10,170,46},B_NEW+i,true,1);inset({x+12,y+60,w-24,hh-70});para(D[i],x+22,y+64,w-44,.55f,1);}y+=hh+6;}
+  button("Back",{W/2-65,std::min(H-44,y+2),130,40},B_BACK);}
+static void drawGames(){title("New");bool wide=W>H;float w=std::min(W-16,400.f),x=(W-w)/2,top=46,bot=H-50;stone({x,top,w,bot-top});button("Create game",{x+w/2-95,top+10,190,44},B_CREATE,true,.9f);float y=top+62;text("Games nearby",x+18,y+8,.55f);y+=18;R4 list={x+12,y,w-24,bot-y-12};inset(list);auto&F=match::found();
+  if(F.empty())para("Looking for games on this network...",list.x+10,list.y+list.h/2-10,list.w-20,.5f,1,0xc8c8c8);
+  float rh=wide?30:36,yy=list.y+4;for(size_t i=0;i<F.size()&&yy+rh<list.y+list.h;i++){auto&f=F[i];R4 r={list.x+4,yy,list.w-8,rh-2};bool ok=!f.playing&&f.room>0;box(r,held==(int)(B_GAME+i)?0xb0b0a0:0x4a5a50,.55f);text(fit(f.name,.6f,r.w*.45f),r.x+8,r.y+r.h/2,.6f,0,ok?0xffffff:0x909090);text(f.playing?"Playing":f.room?std::to_string(f.players)+(f.players==1?" player":" players"):"Full",r.x+r.w-8,r.y+r.h/2,.5f,2,ok?0x9af0b0:0x909090);if(ok)hit(r,B_GAME+(int)i);yy+=rh;}
+  button("Back",{W/2-65,H-44,130,40},B_BACK);}
+static void drawLobby(){auto&L=match::lobby();bool host=match::role()==match::HOST,wide=W>H;title(host?"Your game":match::joined()?std::string(L.s[0].name)+"'s game":"Joining...");
+  bool run=match::playing();int n=0;for(auto&s:L.s)n+=s.kind!=0;bool edit=host&&!run;
+  R4 a,b;if(wide){float w=std::min(W-12,520.f),x=(W-w)/2;a={x,42,w*.56f,H-42-48};b={x+w*.56f+4,42,w*.44f-4,H-42-48};}else{float w=std::min(W-10,400.f),x=(W-w)/2,h=std::min(H-42-48-4-156.f,310.f);a={x,42,w,h};b={x,46+h,w,std::min(H-42-48-4-h,200.f)};}
+  stone(a);stone(b);float rh=(a.h-18)/8;
+  for(int i=0;i<8;i++){auto&s=L.s[i];R4 r={a.x+9,a.y+9+i*rh,a.w-18,rh-2};box(r,i==L.mine&&s.kind?0x58786a:0x101814,s.kind?.62f:.35f);float my=r.y+r.h/2,q=std::min(.62f,rh/44);
+    if(s.kind){float z=r.h-4;R4 sw={r.x+3,r.y+2,z*1.25f,z};swatch(sw,s.color);bool mine=i==L.mine||(host&&s.kind==2);if(mine&&!run){text("v",sw.x+sw.w/2,my,q*.8f,1);hit({r.x,r.y,z*1.25f+22,r.h},B_SWATCH+i);}text(fit(s.name,q,r.w*.5f),sw.x+sw.w+8,my,q);
+      if(s.kind==2&&edit){R4 x={r.x+r.w-58,r.y,56,r.h};box(x,held==B_SLOT+i?0xa0a0a0:0x3a3a70,.7f);text("Remove",x.x+28,my,q*.72f,1);hit(x,B_SLOT+i);}else if(i==L.mine)text("You",r.x+r.w-8,my,q*.85f,2,0x9af0b0);else if(i==0)text("Host",r.x+r.w-8,my,q*.85f,2,0xc8c8c8);}
+    else{text("Open",r.x+12,my,q*.9f,0,0x8f9a94);if(edit){R4 x={r.x+r.w-104,r.y,102,r.h};box(x,held==B_SLOT+i?0xa0a0a0:0x4a6a4a,.7f);text("Add computer",x.x+51,my,q*.72f,1);hit(x,B_SLOT+i);}}}
+  // the map
+  std::string nm=mapname(L.map);if(wide){float p=std::min(b.w-24,b.h-(edit?84.f:40.f));R4 pr={b.x+(b.w-p)/2,b.y+30,p,p};text(fit(nm,.5f,b.w-16),b.x+b.w/2,b.y+18,std::min(.5f,(b.w-18)/std::max(1.f,width(nm,1))),1);preview(pr,L,n);if(edit){float y=pr.y+p+6,h=b.y+b.h-y-9;h=std::min(h,38.f);float u=(b.w-26)/4;button("<",{b.x+10,y,u,h},B_PREV);button("Shuffle",{b.x+13+u,y,2*u,h},B_ROLL,true,.65f);button(">",{b.x+16+3*u,y,u,h},B_NEXT);}}
+  else{float p=b.h-20;preview({b.x+10,b.y+10,p,p},L,n);float x=b.x+p+18,w=b.w-p-28;float y=para(nm,x,b.y+12,w,.5f,1);if(edit){float u=w/2-2;y=std::max(y+4,b.y+b.h-92);button("<",{x,y,u,38},B_PREV);button(">",{x+u+4,y,u,38},B_NEXT);button("Shuffle",{x,y+42,w,38},B_ROLL,true,.7f);}}
+  float bw=std::min(150.f,W/2-12);if(host)button("Start",{W/2+5,H-45,bw,42},B_START,!run&&n>=2,.95f);else text(run?"Match in progress":match::joined()?"Waiting for the host":"Joining...",W/2+8,H-24,std::min(.5f,(W/2-14)/width("Waiting for the host",1)));
+  button("Leave",{W/2-5-bw,H-45,bw,42},B_BACK);if(host&&run)text("Match still going on",W/2,H-52,.5f,1);
+  if(pick>=0){if(!L.s[pick].kind||run){pick=-1;return;}btns.clear();box({0,0,W,H},0,.6f);float w=std::min(W-16,400.f),h=196,x=(W-w)/2,y=(H-h)/2;stone({x,y,w,h});text(pick==L.mine?"Your color":"Computer's color",W/2,y+22,.8f,1);hit({0,0,W,H},B_CLOSE);hit({x,y,w,h},0);float u=(w-24)/4;
+    for(int k=0;k<8;k++){R4 r={x+12+u*(k&3)+3,y+40+(k>>2)*72.f,u-6,66};int by=-1;for(int i=0;i<8;i++)if(L.s[i].kind&&L.s[i].color==k)by=i;bool mine=by==pick,no=by>=0&&!mine;box(r,mine?0xffffff:held==B_COLOR+k?0xc0c0c0:0x101814,mine?.8f:.5f);swatch({r.x+5,r.y+5,r.w-10,36},k,no);if(no){text("X",r.x+r.w/2,r.y+23,.8f,1);}std::string t=no?L.s[by].name:COLORNAME[k];text(fit(t,.45f,r.w-4),r.x+r.w/2,r.y+53,std::min(.48f,.45f),1,no?0x909090:0xffffff);if(!no)hit(r,B_COLOR+k);}}}
+uint32_t newmode_stat(int p,int k);
+static void drawResults(){bool won=R32(0x1040d8)==1;title(won?"Victory!":"Defeat!");bool wide=W>H;float w=std::min(W-10,460.f),x=(W-w)/2,top=44,bot=H-50;stone({x,top,w,bot-top});float rh=std::min(wide?28.f:40.f,(bot-top-56)/std::max(1,g_new.n));const char*const C[4]={"Killed","Lost","Razed","Flags"};float c0=x+w*.47f,cs=w*.145f;
+  for(int k=0;k<4;k++)text(C[k],c0+cs*k,top+20,.48f,1,0xd0e0d8);float y=top+34;
+  for(int i=0;i<g_new.n;i++){auto&s=g_new.s[i];box({x+9,y,w-18,rh-2},i==g_new.local?0x58786a:0x101814,.6f);float m=y+rh/2-1,z=std::min(rh-6,24.f);swatch({x+13,m-z/2,z*1.25f,z},s.color);text(fit(s.name,.55f,w*.27f),x+20+z*1.25f,m,.55f);uint32_t v[4]={newmode_stat(i,4)+newmode_stat(i,6),newmode_stat(i,5)+newmode_stat(i,7),newmode_stat(i,9),newmode_stat(i,11)};for(int k=0;k<4;k++)text(std::to_string(v[k]),c0+cs*k,m,.6f,1);y+=rh;}
+  uint32_t t=newmode_stat(g_new.local,3)/1000;char b[40];snprintf(b,40,"Time %u:%02u",t/60,t%60);text(b,x+w/2,std::min(bot-14,y+10),.5f,1,0xd0e0d8);button("Continue",{W/2-75,H-46,150,42},B_DONE);}
+// ---------------------------------------------------------------- input
+// the buttons of the game's own menus that ours press for the player: 0 Back (multiplayer menu), 1 Exit (statistics)
+struct Tap{float x=0,y=0;bool up=false;int low=-9999;};static Tap taps[2];static int tapping=0,tapWhich=0;static uint32_t lastTop=0;static bool over=false,statsUp=false;
+void ui_menu_rect(const char*w,int y2,float cx,float cy,bool up){int k=!strcmp(w,"MultiplayerMenu")?0:!strcmp(w,"ScrollableStatisticsFrame")?1:-1;if(k<0)return;if(k)statsUp=true;Tap&t=taps[k];
+  if(up!=t.up||(k?cx<=t.x:y2>=t.low)){t.low=y2;t.up=up;t.x=cx;t.y=cy;}}
+bool ui_active(){return screen!=OFF;}
+static void go(Screen s){screen=s;held=-1;pick=-1;}
+static void act(int id){auto&L=match::lobby();if(id==0)return;
+  if(id==B_NEW){match::search();go(GAMES);}else if(id==B_CLASSIC)go(OFF);
+  else if(id==B_BACK){if(screen==MODE){go(OFF);tapWhich=0;tapping=1;}else if(screen==RESULTS)act(B_DONE);else if(screen==GAMES){match::leave();match::clear_notice();go(MODE);}else{match::leave();match::search();go(GAMES);}}
+  else if(id==B_CREATE){match::host();go(LOBBY);}else if(id>=B_GAME&&id<B_SLOT){size_t i=(size_t)(id-B_GAME);if(i<match::found().size()){match::clear_notice();match::Found f=match::found()[i];match::join(f);go(LOBBY);}}
+  else if(id==B_PREV)match::set_map((L.map+16)%18+1,L.seed);else if(id==B_NEXT)match::set_map(L.map%18+1,L.seed);else if(id==B_ROLL)match::set_map(L.map,(uint32_t)((L.seed*48271ull+(now_ns()>>12&0xffff))%999983+1));
+  else if(id==B_DONE){tapWhich=1;tapping=1;}else if(id==B_START)match::start();else if(id==B_CLOSE)pick=-1;else if(id>=B_COLOR){if(match::set_color(pick,id-B_COLOR))pick=-1;}else if(id>=B_SWATCH)pick=id-B_SWATCH;else if(id>=B_SLOT)match::cycle_slot(id-B_SLOT);}
+void ui_touch(int ph,float fx,float fy){float x=fx*W,y=fy*H;int at=-1;for(auto&b:btns)if(b.r.has(x,y))at=b.id;if(ph==0)held=at;else if(ph==1){if(at!=held)held=-1;}else{int h=held;held=-1;if(h>=0&&h==at)act(h);}}
+bool ui_back(){if(screen==OFF)return false;if(pick>=0)pick=-1;else act(B_BACK);return true;}
+// ---------------------------------------------------------------- every frame
+void newmode_launch(CPU*c);bool newmode_over(CPU*c);void ui_tap(CPU*c,float dx,float dy,int phase);
+static const uint32_t STACK=0xff3f8,VT_MAIN=0xf9280,VT_MULTI=0xf9998;
+void ui_poll(CPU*c){match::poll();board.clear();if(g_new.on&&paused()&&mission_top())board=newmode_board(c);uint32_t n=R32(STACK+0x24),vt=n&&n!=STACK+0x20?R32(n-4):0;
+  if(match::launching()){go(OFF);lastTop=vt;over=statsUp=false;newmode_launch(c);return;}
+  if(newmode_over(c)){match::ended();over=true;}
+  if(vt!=lastTop){if(vt==VT_MULTI&&lastTop==VT_MAIN&&screen==OFF)go(match::role()!=match::NONE?LOBBY:MODE);lastTop=vt;}
+  bool menu=vt==VT_MAIN||vt==VT_MULTI;if(over&&menu){over=false;if(screen==RESULTS)go(OFF);}if(over&&statsUp&&screen==OFF)go(RESULTS);
+  if(menu&&screen==OFF&&!g_new.on&&match::role()!=match::NONE)go(LOBBY);             // back from the battle: the lobby is still there
+  if(screen==LOBBY&&match::role()==match::NONE){ui_toast(match::notice());match::clear_notice();match::search();go(GAMES);}
+  if(screen==OFF&&!g_new.on&&!match::notice().empty()&&vt==VT_MULTI){ui_toast(match::notice());match::clear_notice();}
+  if(tapping){if(tapWhich==0&&vt!=VT_MULTI)tapping=0;else{ui_tap(c,taps[tapWhich].x,taps[tapWhich].y,tapping==1?0:3);tapping=tapping==1?2:0;}}}
+static void drawBoard(int w,int h){float u=w>h?std::min(w/480.f,h/320.f):std::min(w/320.f,h/480.f),bw=178,rh=17,bh=24+rh*board.size(),sw=w/u,sh=h/u;float x,y;bool wide=w>h;
+  if(g_pc){if(wide){x=sw-bw-4;y=std::max(sh*.27f,(sh-bh)/2);}else{x=(sw-bw)/2;y=std::min(sh*.66f,sh-bh-4);}}else if(wide){x=160+(sw-160-bw)/2;y=(sh-bh)/2;}else{x=(sw-bw)/2;y=160+(sh-160-bh)/2;}
+  static std::string last;std::string k=std::to_string(w)+"x"+std::to_string(h);for(auto&r:board)k+="|"+std::to_string(r.units)+","+std::to_string(r.limit)+","+std::to_string(r.flags)+","+std::to_string(r.out)+g_new.s[r.slot].name;static int mw,mh;bool redo=k!=last||mw!=cw||mh!=ch;
+  if(redo){last=k;S=u;cw=mw=(int)(bw*u);ch=mh=(int)(bh*u);W=bw;H=bh;cv.assign((size_t)cw*ch*4,0);box({0,0,W,H},0x201810,.82f);text("Player",8,12,.48f,0,0xc8d8d0);text("Flags",118,12,.48f,1,0xc8d8d0);text("Units",152,12,.48f,1,0xc8d8d0);
+    for(size_t i=0;i<board.size();i++){auto&r=board[i];float yy=22+rh*i;auto&s=g_new.s[r.slot];if(r.slot==g_new.local)box({2,yy,W-4,rh-1},0x58786a,.6f);swatch({6,yy+2,17,rh-5},s.color,r.out);uint32_t m=r.out?0x808080:0xffffff;text(fit(s.name,.46f,66),28,yy+rh/2-.5f,.46f,0,m);if(r.out)text("Defeated",138,yy+rh/2-.5f,.46f,1,0x7070f0);else{text(std::to_string(r.flags),118,yy+rh/2-.5f,.46f,1);text(std::to_string(r.units)+"/"+std::to_string(r.limit),152,yy+rh/2-.5f,.46f,1);}}}
+  gl_overlay(cv.data(),cw,ch,redo,x/sw,y/sh,(x+bw)/sw,(y+bh)/sh);}
+static std::string key(){std::string k;auto a=[&](long v){k+=std::to_string(v)+",";};a(screen);a(pick);a(held);a(match::role());a(match::joined());a(match::playing());auto&L=match::lobby();a(L.map);a(L.seed);a(L.mine);for(auto&s:L.s){a(s.kind);a(s.color);k+=s.name;}if(screen==GAMES)for(auto&f:match::found()){k+=f.name;a(f.players);a(f.room);a(f.playing);}if(screen==LOBBY)a(cur?cur->done*1000+cur->map:0),a(cur?cur->seed:0),a(cur?cur->n:0);return k;}
+void ui_draw(int w,int h){static std::string last,lastT;static int lw=0,lh=0;if(w<1||h<1)return;
+  if(screen!=OFF){float q=std::min(1.f,1600.f/std::max(w,h));int nw=(int)(w*q),nh=(int)(h*q);std::string k=key();std::string t=now_ns()-toastAt<4500000000ull?toast:"";k+=t;bool redo=k!=last||nw!=cw||nh!=ch;
+    if(redo){last=k;cw=nw;ch=nh;S=cw>ch?std::min(cw/480.f,ch/320.f):std::min(cw/320.f,ch/480.f);W=cw/S;H=ch/S;cv.assign((size_t)cw*ch*4,0);btns.clear();back();if(screen==MODE)drawMode();else if(screen==GAMES)drawGames();else if(screen==RESULTS)drawResults();else drawLobby();
+      if(!t.empty()){float tw=std::min(W-20,width(t,.55f)+24);R4 r={(W-tw)/2,H-82,tw,26};box(r,0x101020,.88f);text(t,W/2,r.y+13,std::min(.55f,(tw-16)/std::max(1.f,width(t,1))),1,0x80e0ff);}}
+    if(g_verbose&&redo)logf_("screen %d drawn %dx%d",screen,cw,ch);gl_overlay(cv.data(),cw,ch,redo,0,0,1,1);lastT.clear();return;}
+  last.clear();if(!g_new.on)return;if(!board.empty()){lastT.clear();drawBoard(w,h);return;}std::string t=match::waiting();if(t.empty()&&now_ns()-toastAt<4500000000ull)t=toast;if(t.empty()){lastT.clear();return;}
+  bool redo=t!=lastT||lw!=w||lh!=h;lw=w;lh=h;float u=w>h?std::min(w/480.f,h/320.f):std::min(w/320.f,h/480.f);static float tw;if(redo){lastT=t;S=u;tw=std::min(w/u-20,width(t,.6f)+28);cw=(int)(tw*u);ch=(int)(28*u);W=tw;H=28;cv.assign((size_t)cw*ch*4,0);box({0,0,W,H},0x181410,.8f);text(t,W/2,H/2,std::min(.6f,(tw-16)/std::max(1.f,width(t,1))),1);}
+  float x0=(w-cw)/2.f/w,y0=(w>h?.2f:.36f);gl_overlay(cv.data(),cw,ch,redo,x0,y0,x0+(float)cw/w,y0+(float)ch/h);}

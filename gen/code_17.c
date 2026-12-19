@@ -3116,7 +3116,8 @@ r[12]=r[5]+r[3];
 {uint32_t x=r[12],y=0x87u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
 W32(r[4]+0x14u,r[12]);
 if((Z||N!=V)){{uint32_t t=r[13];r[13]+=16;r[4]=R32(t+0);r[5]=R32(t+4);r[7]=R32(t+8);}return;}
-L_af380: r[0]=R32(r[4]+0x18u);
+L_af380: if(k_af380(c))goto L_af3cc;
+r[0]=R32(r[4]+0x18u);
 {uint32_t x=r[0],y=0x0u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
 if(Z){goto L_af3a4;}
 r[2]=R32(r[4]);

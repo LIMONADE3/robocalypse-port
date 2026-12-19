@@ -110,22 +110,28 @@ void gl_raw(const char*p){int32_t k=sysFB;sysFB=(int32_t)drawFB;gl_dump(p,PW,PH)
 // ori is the game's own value: 3 portrait, 2 upside down, 0 and 1 the two landscapes.
 struct Box{F x,y,w,h;};static Box box(int ww,int wh,int ori){bool side=ori<2;F gw=(F)(side?DH:DW),gh=(F)(side?DW:DH),s=std::min(ww/gw,wh/gh);return {(ww-gw*s)/2,(wh-gh*s)/2,gw*s,gh*s};}
 static void turn(int ori,F u,F v,F&x,F&y){switch(ori){case 0:x=v;y=1-u;break;case 1:x=1-v;y=u;break;case 2:x=1-u;y=1-v;break;default:x=u;y=v;}} // window fraction -> buffer fraction, y down
+static bool blend_=false;
 // draw one texture over a whole framebuffer region, leaving the game's GL state as it was
 static void blit(uint32_t texture,uint32_t fb,int ww,int wh,F*P,F*T,bool clear){
   static const E caps[]={0xBE2,0xB71,0xBC0,0xC11,0xB44,0xB50,0xB60,0xB90};bool on[8];for(int i=0;i<8;i++){on[i]=pIsEnabled(caps[i]);pDisable(caps[i]);}
   I at,ct,mm,vp[4],tx[2],env;bool t2[2];F col[4],cc[4];pGetIntegerv(0x84E0,&at);pGetIntegerv(0x84E1,&ct);pGetIntegerv(0xBA0,&mm);pGetIntegerv(0xBA2,vp);pGetFloatv(0xB00,col);pGetFloatv(0xC22,cc);
   for(int i=1;i>=0;i--){pActiveTexture(0x84C0+i);pGetIntegerv(0x8069,&tx[i]);t2[i]=pIsEnabled(0xDE1);if(i)pDisable(0xDE1);}
-  (void)env;pEnable(0xDE1);pBindTexture(0xDE1,texture);static I(GLA*gte)(E,E,I*);if(!gte)gte=(decltype(gte))plat_glproc("glGetTexEnviv");env=0x2100;gte(0x2300,0x2200,&env);pTexEnvi(0x2300,0x2200,0x1E01);
+  I bs=1,bd=0;if(blend_){pGetIntegerv(0xBE1,&bs);pGetIntegerv(0xBE0,&bd);pEnable(0xBE2);pBlendFunc(0x302,0x303);}(void)env;pEnable(0xDE1);pBindTexture(0xDE1,texture);static I(GLA*gte)(E,E,I*);if(!gte)gte=(decltype(gte))plat_glproc("glGetTexEnviv");env=0x2100;gte(0x2300,0x2200,&env);pTexEnvi(0x2300,0x2200,0x1E01);
   pMatrixMode(0x1702);pPushMatrix();pLoadIdentity();pMatrixMode(0x1701);pPushMatrix();pLoadIdentity();pMatrixMode(0x1700);pPushMatrix();pLoadIdentity();
   pBindFramebuffer(0x8D40,fb);pViewport(0,0,ww,wh);if(clear){pClearColor(0,0,0,1);pClear(0x4000);}
   for(int i=1;i<2;i++){pClientActiveTexture(0x84C0+i);if(ta[i].on)pDisableClientState(0x8078);}pClientActiveTexture(0x84C0);if(ca.on)pDisableClientState(0x8076);pEnableClientState(0x8074);pEnableClientState(0x8078);
   pColor4f(1,1,1,1);pVertexPointer(2,0x1406,0,P);pTexCoordPointer(2,0x1406,0,T);
-  pDrawArrays(5,0,4);
+  pDrawArrays(5,0,4);if(blend_){pDisable(0xBE2);pBlendFunc(bs,bd);}
   if(!va.on)pDisableClientState(0x8074);if(!ta[0].on)pDisableClientState(0x8078);if(ca.on)pEnableClientState(0x8076);if(ta[1].on){pClientActiveTexture(0x84C1);pEnableClientState(0x8078);}pClientActiveTexture(ct);
   pMatrixMode(0x1702);pPopMatrix();pMatrixMode(0x1701);pPopMatrix();pMatrixMode(0x1700);pPopMatrix();pMatrixMode(mm);pTexEnvi(0x2300,0x2200,env);
   for(int i=0;i<2;i++){pActiveTexture(0x84C0+i);pBindTexture(0xDE1,tx[i]);if(t2[i])pEnable(0xDE1);else pDisable(0xDE1);}pActiveTexture(at);
   for(int i=0;i<8;i++)if(on[i])pEnable(caps[i]);pColor4f(col[0],col[1],col[2],col[3]);pClearColor(cc[0],cc[1],cc[2],cc[3]);pViewport(vp[0],vp[1],vp[2],vp[3]);}
-void gl_quad(int ww,int wh,int ori){Box r=box(ww,wh,ori);F P[8],T[8];for(int k=0;k<4;k++){F u=(F)(k&1),v=(F)(k>>1),x,y;turn(ori,u,v,x,y);P[2*k]=(r.x+u*r.w)/ww*2-1;P[2*k+1]=1-(r.y+v*r.h)/wh*2;T[2*k]=x;T[2*k+1]=1-y;}blit(drawTex,(uint32_t)sysFB,ww,wh,P,T,true);}
+static int ovW=1,ovH=1;
+void gl_quad(int ww,int wh,int ori){ovW=ww;ovH=wh;Box r=box(ww,wh,ori);F P[8],T[8];for(int k=0;k<4;k++){F u=(F)(k&1),v=(F)(k>>1),x,y;turn(ori,u,v,x,y);P[2*k]=(r.x+u*r.w)/ww*2-1;P[2*k+1]=1-(r.y+v*r.h)/wh*2;T[2*k]=x;T[2*k+1]=1-y;}blit(drawTex,(uint32_t)sysFB,ww,wh,P,T,true);}
+void gl_pvrtc(const uint8_t*src,uint32_t len,int w,int h,bool two,std::vector<uint8_t>&out){pvrtc(src,len,w,h,two,out);}
+// our own screens: a picture over part of the window (fractions, y down)
+void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,float x1,float y1){static uint32_t t=0;static int tw=0,th=0;if(!t)pGenTextures(1,&t);if(changed||w!=tw||h!=th){if(w!=tw||h!=th)tex(t,w,h);tw=w;th=h;I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);pBindTexture(0xDE1,t);pTexImage2D(0xDE1,0,0x1908,w,h,0,0x1908,0x1401,px);pBindTexture(0xDE1,(uint32_t)o);pPixelStorei(0xCF5,al);}
+  F P[8],T[8];for(int k=0;k<4;k++){F u=(F)(k&1),v=(F)(k>>1);P[2*k]=(x0+u*(x1-x0))*2-1;P[2*k+1]=1-(y0+v*(y1-y0))*2;T[2*k]=u;T[2*k+1]=v;}blend_=true;blit(t,(uint32_t)sysFB,ovW,ovH,P,T,false);blend_=false;}
 // ---- zoomed battlefield. Drawing the tiles straight at an odd scale shows seams between them, so the battlefield is drawn
 // off-screen at the normal whole-number scale and the finished picture is fitted into its panel.
 static uint32_t wFB,wTex,wRB;static int wW,wH;static F wP[8];static I wVp[4];static bool wSc;

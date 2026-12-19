@@ -57,7 +57,7 @@ static void flush(GF*f){if(!f->dirty)return;std::string t=f->host+".tmp";FILE*o=
 // PC: there is no slide-to-pause strip, so the in-game advice names the key instead (texts are 32-bit characters; only the loaded copy changes)
 extern bool g_pc;static void pc_text(std::vector<uint8_t>&d){static const char*o="use the <\"Slide to pause\"> function. Then <\"Slide to resume\"> to get back in the action.",*r="press <Escape>. Press it again to get back in the action.";
   size_t n=strlen(o),m=strlen(r);for(size_t i=0;i+4*n<=d.size();i+=4){size_t k=0;while(k<n&&u4(&d[i+4*k])==(uint8_t)o[k])k++;if(k<n)continue;for(k=0;k<n;k++){d[i+4*k]=k<m?(uint8_t)r[k]:0;}}}
-void gbt(CPU*,const char*);H(h_fopen){if(getenv("ROBO_BT")&&(strstr(gs(A0),"missions/")||strstr(gs(A0),"mpmaps")))gbt(c,gs(A0));std::string p=gs(A0),m=gs(A1);GF*f=new GF;bool w=m[0]=='w',a=m[0]=='a',plus=m.find('+')!=std::string::npos;bool ok=true;
+H(h_fopen){std::string p=gs(A0),m=gs(A1);GF*f=new GF;bool w=m[0]=='w',a=m[0]=='a',plus=m.find('+')!=std::string::npos;bool ok=true;
   if(w||a||plus){f->host=vfs_host(p);f->wr=true;f->ap=a;ok=!f->host.empty();if(ok&&!w)ok=vfs_read(p,f->d)||a;if(w)f->dirty=true;if(a)f->pos=f->d.size();}else ok=vfs_read(p,f->d);
   if(g_verbose)logf_("fopen %s %s -> %s",p.c_str(),m.c_str(),ok?"ok":"FAIL");if(!ok){delete f;W32(c->err,2);RET(0);}
   if(g_pc&&(p.find("triggers.bin")!=std::string::npos||p.find("dialogs.bin")!=std::string::npos||p.find("hints.bin")!=std::string::npos))pc_text(f->d);

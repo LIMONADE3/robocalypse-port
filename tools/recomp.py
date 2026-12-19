@@ -312,6 +312,14 @@ for (n,g),v in S.items():
             x=rd(v[0]+4*i)
             if T0<=x<T1 and x%4==0: PTR.add(x)
 traps={}
+# PATCH(addr,old,new) in src: replace one instruction word before translating
+PATCHES={int(a,16):(int(o,16),int(n,16)) for x in glob.glob(srcdir+'/*.cpp') for a,o,n in re.findall(r'\bPATCH\(([0-9a-f]+),([0-9a-f]+),([0-9a-f]+)\)',open(x,encoding='utf8').read())}
+_rd=rd
+def rd(a):
+    if a in PATCHES:
+        if _rd(a)!=PATCHES[a][0]: sys.exit('PATCH %x: found %x'%(a,_rd(a)))
+        return PATCHES[a][1]
+    return _rd(a)
 # HOOK(addr,target) in src: call k_addr() before that instruction, continue at target if it returns non-zero
 HOOKS={int(a,16):int(b,16) for x in glob.glob(srcdir+'/*.cpp') for a,b in re.findall(r'\bHOOK\(([0-9a-f]+),([0-9a-f]+)\)',open(x,encoding='utf8').read())}
 def build(f):

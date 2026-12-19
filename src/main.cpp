@@ -1,5 +1,6 @@
 // SDL2 front end (Windows, Linux, Android)
 #include "rt.h"
+#include "lobby.h"
 #include <SDL.h>
 #include <algorithm>
 #ifdef __APPLE__
@@ -50,7 +51,9 @@ bool plat_init(){
   measure();
   SDL_AudioSpec s;memset(&s,0,sizeof s);s.freq=44100;s.format=AUDIO_S16SYS;s.channels=2;s.samples=1024;s.callback=cb;if(SDL_OpenAudio(&s,0))logf_("audio: %s",SDL_GetError());else SDL_PauseAudio(0);
   t0=now_ns()/1e9;return true;}
-static void tp(CPU*c,int ph,float x,float y){int w,h;SDL_GetWindowSize(W,&w,&h);float gx,gy;gl_map(w,h,ori,x,y,gx,gy);if(ph==0&&g_verbose)logf_("mouse %.0f,%.0f of %dx%d -> %.1f,%.1f ori %d",x,y,w,h,gx,gy,ori);if(!panel_touch(ph,gx,gy))return;if(ph==0)dialog_touch(gx,gy);touch_event(c,ph,gx,gy);}
+// a tap on the game's own screen, dx,dy units from the middle
+void ui_tap(CPU*c,float dx,float dy,int ph){int w,h;SDL_GetWindowSize(W,&w,&h);float x0,y0,s;gl_fit(w,h,ori,x0,y0,s);float gx,gy;gl_map(w,h,ori,w/2.f+dx*s,h/2.f+dy*s,gx,gy);touch_event(c,ph,gx,gy);}
+static void tp(CPU*c,int ph,float x,float y){int w,h;SDL_GetWindowSize(W,&w,&h);static bool ours=false;if(ph==0)ours=ui_active();if(ours){ui_touch(ph,x/w,y/h);return;}float gx,gy;gl_map(w,h,ori,x,y,gx,gy);if(ph==0&&g_verbose)logf_("mouse %.0f,%.0f of %dx%d -> %.1f,%.1f ori %d",x,y,w,h,gx,gy,ori);if(!panel_touch(ph,gx,gy))return;if(ph==0)dialog_touch(gx,gy);touch_event(c,ph,gx,gy);}
 // ---- PC only: keyboard and mouse on the battlefield. W A S D / arrows and the middle button move the camera, the wheel zooms.
 // Z attack flag, X defend flag, C clear flags, Escape pause.
 static std::map<int,bool> keys;static bool mid=false;
@@ -61,7 +64,7 @@ static void camera(CPU*c){static uint32_t last=0;uint32_t n=SDL_GetTicks();float
   auto on=[&](int a,int b){return keys[a]||keys[b];};
   float x=(float)on(SDLK_d,SDLK_RIGHT)-(float)on(SDLK_a,SDLK_LEFT),y=(float)on(SDLK_s,SDLK_DOWN)-(float)on(SDLK_w,SDLK_UP);if(x&&y){x*=.7071f;y*=.7071f;}
   if(x||y)cam_move(c,x*380*dt,y*380*dt);}
-static void key(CPU*c,int k,bool dn){bool was=keys[k];keys[k]=dn;if(!dn||was)return;if(k==SDLK_ESCAPE)pause_key(c);else if(cmd(k)&&cam_ready(c))cmd_press(c,cmd(k));}
+static void key(CPU*c,int k,bool dn){bool was=keys[k];keys[k]=dn;if(!dn||was)return;if(k==SDLK_ESCAPE){if(!ui_back())pause_key(c);}else if(cmd(k)&&cam_ready(c))cmd_press(c,cmd(k));}
 static void wheel(CPU*c,float d,float mx,float my){if(!cam_ready(c)||!d)return;float x0,y0,s=units(x0,y0),z=g_zoom_want;g_zoom_want=std::min(2.2f,std::max(.7f,z*powf(.88f,d)));
   // keep the spot under the pointer where it is
   int w,h;SDL_GetWindowSize(W,&w,&h);bool land=ori<2;float gx=(mx-x0)/s,gy=(my-y0)/s;float cx=(land?g_lh:g_lw)/2.f,cy=(land?g_lw:g_lh)/2.f;
@@ -94,7 +97,7 @@ bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);SDL_Event e;while(S
     else if(k.op=="mid"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONDOWN;q.button.button=2;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEMOTION;q.motion.xrel=(int)k.x;q.motion.yrel=(int)k.y;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONUP;q.button.button=2;SDL_PushEvent(&q);}
     else if(k.op=="size")SDL_SetWindowSize(W,(int)k.x,(int)k.y);else if(k.op=="raw"){gl_raw(k.a.c_str());logf_("raw %s orient %d",k.a.c_str(),app_orientation(c));}else if(k.op=="shot")shot=k.a;else if(k.op=="quit")quit=true;}
   return !quit;}
-void plat_present(){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);
+void plat_present(){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);ui_draw(w,h);
   if(!shot.empty()){gl_dump(shot.c_str(),w,h);logf_("shot %s",shot.c_str());shot.clear();}SDL_GL_SwapWindow(W);gl_rebind();}
 #if defined(__linux__)&&!defined(__ANDROID__)
 #include <execinfo.h>

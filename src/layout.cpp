@@ -1,6 +1,7 @@
 // Any-aspect-ratio support. The game places everything on a 320x480 screen; these replace the few functions that know that.
 // g_lw x g_lh is the game-unit size of the real screen held upright (never smaller than 320x480).
 #include "rt.h"
+#include "lobby.h"
 #include <set>
 // PC: the battlefield fills the whole window; the unit and map panels are shrunk and lie on top of it in the corners (units top right, map bottom left),
 // and the pause panel opens in the middle. On phones the panels keep their own strip, 160 units deep.
@@ -59,6 +60,7 @@ OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up
     float s=std::max(1.f,std::max(cw/(up?320.f:480.f),ch/(up?480.f:320.f)));x1=(int)floorf(x1*s);y1=(int)floorf(y1*s);x2=(int)ceilf(x2*s);y2=(int)ceilf(y2*s);}
   int dx=aw/2-160,dy=ah/2-240;
   if(f&1){x1-=dx;x2-=dx;}if(f&2){x1+=dx;x2+=dx;}if(f&4){y1-=dy;y2-=dy;}if(f&8){y1+=dy;y2+=dy;}
+  if(w&&y2-y1==56&&(f&8))ui_menu_rect(w->name.c_str(),y2,(x1+x2)/2.f,(y1+y2)/2.f,up);
   W32(o,x1+g_lw/2);W32(o+4,y1+g_lh/2);W32(o+8,x2+g_lw/2);W32(o+12,y2+g_lh/2);}
 // ---- battlefield. Its panel rectangle is in upright-phone space; contents are drawn upright and then turned about the
 // rectangle's centre. That only lines up when the rectangle is square, so in landscape draw with the turned rectangle.
@@ -77,6 +79,7 @@ static uint32_t mission(){return R32(0x103b1c);}
 static uint64_t lastField=0;   // when the battlefield was last drawn
 // is the battlefield what the player sees and controls? (menus and "are you sure?" boxes are screens stacked on top of it)
 static bool onTop(){return R32(0xff3f8+0x24)==mission()+4;}
+bool mission_top(){return mission()&&onTop();}
 static bool live(){return mission()&&now_ns()-lastField<500000000ull&&onTop();}
 OVERRIDE(5823c){uint32_t v=A0+108;int w,h;lastField=now_ns();
   if(g_zoom!=g_zoom_want){g_zoom+=(g_zoom_want-g_zoom)*.3f;if(fabsf(g_zoom-g_zoom_want)<.004f)g_zoom=g_zoom_want;}
@@ -178,4 +181,4 @@ bool panel_touch(int phase,float&x,float&y){static int on=-1;static bool drop=fa
   if(drop)return false;if(on>=0){Place r=place(on);x=r.nx+(x-r.x)/r.s;y=r.ny+(y-r.y)/r.s;}return true;}
 // Escape: move the pause slider to its other end, as a finished swipe would
 bool pause_key(CPU*c){uint32_t m=mission();if(!m||!live()||(!paused()&&R8(m+0x2f15)) /* the game locks the swipe while this is set */)return false;uint32_t s=m+0x5d18,e=R32(s+8)==R32(s+12)?R32(s+16):R32(s+12);W32(s+8,e);call(c,0xbbbb4,{s});if(g_verbose)logf_("pause %d",(int)paused());return true;}
-void dbg_info(){uint32_t m=mission(),ui=m+0x2f0c+36;logf_("mission %x",m);{int k=0;for(uint32_t n=R32(0xff3f8+0x24);n&&n!=0xff3f8+0x20&&k<9;n=R32(n+4),k++)logf_(" screen %x vt %x",n-4,R32(n-4));}uint32_t head=R32(ui+0x2d70);int k=0;for(uint32_t n=R32(head);n&&n!=head&&k<60;n=R32(n),k++){uint32_t e=R32(n+0x88);if(e&&!R8(e+0x24))logf_("  vis %s",gs(R32(e+0x28)));}}
+void dbg_info(){uint32_t m=mission(),ui=m+0x2f0c+36;logf_("mission %x state %d net %d end %d t %d paused %d done %d result %d",m,R32(0x103b54),R8(0x103b6a),m?R8(m+0x1292c):0,m?R32(m+0x12934):0,paused(),m?R8(m+0x14):0,R32(0x1040d8));if(!m)return;{int k=0;for(uint32_t n=R32(0xff3f8+0x24);n&&n!=0xff3f8+0x20&&k<9;n=R32(n+4),k++)logf_(" screen %x vt %x",n-4,R32(n-4));}uint32_t head=R32(ui+0x2d70);int k=0;for(uint32_t n=R32(head);n&&n!=head&&k<60;n=R32(n),k++){uint32_t e=R32(n+0x88);if(e&&!R8(e+0x24))logf_("  vis %s",gs(R32(e+0x28)));}}

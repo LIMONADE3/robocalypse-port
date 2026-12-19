@@ -5258,7 +5258,8 @@ if(!Z){goto L_4128c;}
 L_412cc: r[0]=r[4];
 {uint32_t t=r[13];r[13]+=20;r[4]=R32(t+0);r[5]=R32(t+4);r[6]=R32(t+8);r[7]=R32(t+12);}return;
 }
-void f_412d8(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_412d8(CPU*);
+void g_412d8(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[1]=0x103948u;
 r[2]=0x0u;
 r[3]=R32(r[1]);
@@ -5267,6 +5268,7 @@ W32(r[3]+0x13cu,r[2]);
 W32(r[3]+0x140u,r[2]);
 return;
 }
+void f_412d8(CPU*c){o_412d8(c);}
 void f_412f8(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-8;W32(t+0,r[7]);W32(t+4,r[14]);r[13]-=8;}
 r[7]=r[13]+0x0u;

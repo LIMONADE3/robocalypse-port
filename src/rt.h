@@ -5,9 +5,12 @@
 #include <map>
 #include <mutex>
 #include <functional>
+#include <memory>
 #define H(n) extern "C" void n(CPU*c)
 // OVERRIDE(addr) replaces a recompiled game function; the original stays callable as g_<addr>
 #define OVERRIDE(a) extern "C" void o_##a(CPU*c)
+// PATCH(addr,old,new): the recompiler swaps that instruction
+#define PATCH(a,o,n)
 // HOOK(addr,target): runs before the instruction at addr inside its function; return true to continue at target instead
 #define HOOK(a,t) extern "C" int k_##a(CPU*c)
 #define A0 c->r[0]
