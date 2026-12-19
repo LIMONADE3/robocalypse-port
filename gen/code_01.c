@@ -3155,7 +3155,8 @@ return;
 void f_8580(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 return;
 }
-void f_8588(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_8588(CPU*);
+void g_8588(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[0]=(uint32_t)(int16_t)r[0];
 {uint32_t x=r[0],y=0x3u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
 if((!Z&&N==V)){return;}
@@ -3170,6 +3171,7 @@ r[2]=r[3]+r[2];
 W32(r[12]+(r[0]<<2),r[2]);
 return;
 }
+void f_8588(CPU*c){o_8588(c);}
 void f_8590(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 if((!Z&&N==V)){return;}
 {uint32_t x=r[1],y=0x17u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
@@ -3194,7 +3196,8 @@ r[2]=r[3]+r[2];
 W32(r[12]+(r[0]<<2),r[2]);
 return;
 }
-void f_85c0(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_85c0(CPU*);
+void g_85c0(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[0]=(uint32_t)(int16_t)r[0];
 {uint32_t x=r[0],y=0x3u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
 if((Z||N!=V)){{uint32_t x=r[1],y=0x17u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}}
@@ -3206,7 +3209,9 @@ if((Z||N!=V)){r[0]=0xfcd20u;}
 if((Z||N!=V)){r[0]=R32(r[0]+(r[1]<<2));}
 return;
 }
-void f_85ec(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void f_85c0(CPU*c){o_85c0(c);}
+void o_85ec(CPU*);
+void g_85ec(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-8;W32(t+0,r[7]);W32(t+4,r[14]);r[13]-=8;}
 r[7]=r[13]+0x0u;
 r[13]=r[13]-0x4u;
@@ -3233,7 +3238,9 @@ W32(r[14]+(r[1]<<2),r[0]);
 L_8648: r[13]=r[7]-0x0u;
 {uint32_t t=r[13];r[13]+=8;r[7]=R32(t+0);}return;
 }
-void f_8654(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void f_85ec(CPU*c){o_85ec(c);}
+void o_8654(CPU*);
+void g_8654(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-8;W32(t+0,r[7]);W32(t+4,r[14]);r[13]-=8;}
 r[7]=r[13]+0x0u;
 r[1]=0x0u;
@@ -3242,6 +3249,7 @@ r[0]=0xfcd20u;
 r[14]=0x866cu;h_memset(c);
 {uint32_t t=r[13];r[13]+=8;r[7]=R32(t+0);}return;
 }
+void f_8654(CPU*c){o_8654(c);}
 void f_8674(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-16;W32(t+0,r[4]);W32(t+4,r[5]);W32(t+8,r[7]);W32(t+12,r[14]);r[13]-=16;}
 r[7]=r[13]+0x8u;

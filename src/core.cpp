@@ -153,3 +153,5 @@ H(h_pthread_attr_init){RET(0);} H(h_pthread_attr_setdetachstate){RET(0);}
 H(h_pthread_create){uint32_t f=A2,a=A3;CPU*n=new_cpu(256<<10);uint32_t id=0x7000+n->tid;W32(A0,id);if(g_verbose)logf_("thread %x -> %08x",id,f);
   std::lock_guard<std::mutex> l(tm_);thr[id]=std::thread([=]{call(n,f,{a});});RET(0);}
 H(h_pthread_join){std::thread t;{std::lock_guard<std::mutex> l(tm_);auto i=thr.find(A0);if(i!=thr.end()){t=std::move(i->second);thr.erase(i);}}if(t.joinable())t.join();RET(0);}
+
+void gbt(CPU*c,const char*why){fprintf(stderr,"BT %s:",why);uint32_t f=c->r[7];fprintf(stderr," %x",c->r[14]);for(int i=0;i<14&&f>0x1000&&f<0xffffff0;i++){fprintf(stderr," %x",R32(f+4));uint32_t n=R32(f);if(n<=f)break;f=n;}fprintf(stderr,"\n");}

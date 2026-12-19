@@ -4348,7 +4348,8 @@ r[5]=0x1u;
 if(!Z){W32(r[6]+0x310u,r[2]);}
 goto L_d334;
 }
-void f_d500(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_d500(CPU*);
+void g_d500(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[0];W32(t+0,r[1]);W32(t+4,r[3]);}
 r[1]=r[0]+0xcu;
 r[3]=r[0]+0x30cu;
@@ -4358,6 +4359,7 @@ W32(r[0]+0x310u,r[1]);
 W32(r[0]+0x314u,r[3]);
 return;
 }
+void f_d500(CPU*c){o_d500(c);}
 void f_d520(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-20;W32(t+0,r[4]);W32(t+4,r[5]);W32(t+8,r[6]);W32(t+12,r[7]);W32(t+16,r[14]);r[13]-=20;}
 r[7]=r[13]+0xcu;

@@ -1,0 +1,104 @@
+// "New" mode inside the game: eight players and colours, big random maps, unit limits that grow with every flag.
+#include "rt.h"
+#include "mapgen.h"
+#include "newmode.h"
+#include <algorithm>
+#include <stdlib.h>
+NewMatch g_new;
+// order: the game's own four (green, red, yellow, blue), then ours. 0xBBGGRR
+const uint32_t TEAMRGB[8]={0x00ef87,0x0000dc,0x00b5ef,0xd97800,0x0078ff,0x1e4678,0xaabe14,0xd23ca0};
+const char*const COLORNAME[8]={"Green","Red","Yellow","Blue","Orange","Brown","Teal","Purple"};
+static const uint32_t BLDRGB[8]={0x07a429,0xd91600&0,0,0,0x0a64e6,0x1c3c64,0x8c9b0f,0xb4328c};
+static GenMap gm;static int ticks=0;
+// ---------------------------------------------------------------- art for the new colours
+static uint32_t rd4(const std::vector<uint8_t>&b,size_t o){return b[o]|b[o+1]<<8|b[o+2]<<16|(uint32_t)b[o+3]<<24;}
+static std::vector<uint8_t> words(std::initializer_list<uint32_t> w){std::vector<uint8_t> o;for(uint32_t v:w)for(int i=0;i<4;i++)o.push_back((uint8_t)(v>>(8*i)));return o;}
+static uint32_t px5(const std::vector<uint8_t>&b,size_t o){return b[o]|b[o+1]<<8;}
+// keep the grey part of a pixel, give its colourful part the new colour
+static uint32_t recolor(uint32_t v,uint32_t rgb){int r=v>>11,g=v>>6&31,b=v>>1&31,hi=std::max(r,std::max(g,b)),lo=std::min(r,std::min(g,b)),d=hi-lo;int R=rgb&255,Gr=rgb>>8&255,B=rgb>>16&255;
+  auto f=[&](int c){return std::min(31,lo+d*c/235);};return (uint32_t)(f(R)<<11|f(Gr)<<6|f(B)<<1)|(v&1);}
+void newmode_art(){static bool done=false;if(done)return;done=true;std::string a=std::string(APPDIR)+"/data/",w=a+"db/wiianimsetstex/",m=a+"db/minimapelems/";std::vector<uint8_t> v[4],fl;
+  for(int i=0;i<4;i++)if(!vfs_read(w+"pvr/"+std::to_string(2+i)+".pvr",v[i]))return;if(!vfs_read(w+"pvr/9.pvr",fl))return;
+  // flags: four rows, one per colour, made from the four original flags
+  static const char*const src[4]={"CP_Red","CP_Yellow","CP_Blue","CP_Green"},*const dst[4]={"CP_Oran","CP_Brow","CP_Teal","CP_Purp"};
+  std::vector<uint8_t> sheet=words({52,256,256,0,0x8011,256*256*2,16,0xf800,0x7c0,0x3e,1,0x21525650,1});sheet.resize(52+256*256*2,0);uint32_t fw=rd4(fl,8);
+  for(int c=0;c<4;c++){std::vector<uint8_t> an;if(!vfs_read(a+"graphics/"+src[c],an))return;int x=1;auto p2=[&](size_t o,uint32_t y){an[o]=(uint8_t)y;an[o+1]=(uint8_t)(y>>8);};p2(0,35+c);
+    size_t o=40;for(int f=0;f<4&&o+16<=an.size();f++,o+=16){int x0=(int)px5(an,o),y0=(int)px5(an,o+2),x1=(int)px5(an,o+4),y1=(int)px5(an,o+6),Y=1+c*62;for(int y=y0;y<y1;y++)for(int X=x0;X<x1;X++){uint32_t q=px5(fl,52+2*((size_t)y*fw+X));int r=q>>11,g=q>>6&31,b=q>>1&31;if(std::max(r,std::max(g,b))-std::min(r,std::min(g,b))>9)q=recolor(q,TEAMRGB[4+c]);size_t d=52+2*((size_t)(Y+y-y0)*256+x+X-x0);sheet[d]=(uint8_t)q;sheet[d+1]=(uint8_t)(q>>8);}
+      p2(o,(uint32_t)x);p2(o+2,(uint32_t)Y);p2(o+4,(uint32_t)(x+x1-x0));p2(o+6,(uint32_t)(Y+y1-y0));x+=x1-x0+2;}
+    vfs_mem(a+"graphics/"+dst[c],an);}
+  vfs_mem(w+"pvr/13.pvr",sheet);
+  // builders, soldiers, heavies and medics come painted: repaint where the four versions differ
+  for(int c=0;c<4;c++){std::vector<uint8_t> o=v[3];for(size_t i=52;i+1<o.size();i+=2){uint32_t p=px5(v[3],i);if(p==px5(v[0],i)&&p==px5(v[1],i))continue;p=recolor(p,TEAMRGB[4+c]);o[i]=(uint8_t)p;o[i+1]=(uint8_t)(p>>8);}vfs_mem(w+"pvr/"+std::to_string(14+c)+".pvr",o);}
+  for(int c=0;c<4;c++){uint32_t t=TEAMRGB[4+c]|0xff000000u,b=BLDRGB[4+c]|0xff000000u;auto M=[&](int i,std::vector<uint8_t> d){vfs_mem(w+std::to_string(i+c)+".meta",d);};
+    M(19,words({1,0,t,1}));M(23,words({1,7,b,8}));M(27,words({1,11,b,12}));M(31,words({0,(uint32_t)(14+c),0xff000000u,0}));M(35,words({0,13,0xff000000u,0}));
+    vfs_mem(m+std::to_string(5+c)+".meta",words({1,0,t,1}));}}
+// palettes 6..9 are ours: the four-entry material table of every picture moves to a place with room for them
+// the level memory is one 4 MB block: make it roomier
+OVERRIDE(aed4c){uint32_t o=R32(A0+4),n=40u<<20,p=call(c,R32(R32(o)),{o,n,4});call(c,0x6bf8,{0xff3a4,p,n});W32(0xfcc38,0xff3a0);W32(0xfcc3c,0xff3a4+16);RET(0xff3a4);}
+// units and buildings on the map: 63 and 30 in the original
+extern "C" void g_41cd0(CPU*);OVERRIDE(41cd0){if(g_new.on){W32(c->r[13],500);W32(c->r[13]+4,260);}g_41cd0(c);}
+extern "C" void g_c5968(CPU*);OVERRIDE(c5968){uint32_t mgr=A0;W32(c->r[13]+4,3000);W32(c->r[13]+8,600);std::string dir=gs(A2);bool units=dir.find("wiianimsetstex")!=std::string::npos,mini=dir.find("minimapelems")!=std::string::npos;if(units||mini)newmode_art();g_c5968(c);
+  if(!units&&!mini)return;uint32_t tab=R32(mgr+0x54),n=R32(mgr+0x58);int cnt=0;for(uint32_t b=0;b<n;b++)for(uint32_t p=R32(tab+4*b);p;p=R32(p)){uint32_t d=R32(p+8);if(!d)continue;uint32_t h=gmalloc(32);memset(G+h,0,32);memcpy(G+h,G+d,12);int16_t m0=(int16_t)R16(d);
+      for(int k=0;k<4;k++){int v=-1;if((int16_t)R16(d+2)>=0){if(units)v=m0==0?19+k:m0==9?23+k:m0==15?27+k:m0==4?31+k:-1;else v=m0==0?5+k:-1;}W16(h+12+2*k,(uint16_t)v);}W32(p+8,h);cnt++;}
+  if(g_verbose)logf_("new colours: %d pictures",cnt);}
+extern "C" void g_49380(CPU*);OVERRIDE(49380){uint32_t p=A0;if(p&&R32(p+0x278)>=4)RET(R32(p+0x278)+2);g_49380(c);}
+// the flag of a captured zone: by name, so lend the grey flag's name to ours for the moment
+extern "C" void g_26e2c(CPU*);OVERRIDE(26e2c){uint32_t p=R32(A0+0x10);uint32_t k=p?R32(p+0x278):0;if(k<4||k>7){g_26e2c(c);return;}static const char*const dst[4]={"CP_Oran","CP_Brow","CP_Teal","CP_Purp"};char*s=gs(0xeebc4)+10;memcpy(s,dst[k-4],8);g_26e2c(c);memcpy(s,"CP_Gray",8);}
+// ---------------------------------------------------------------- eight players
+// per player score table, the game has room for four
+static uint32_t stat[8][24];
+extern "C" void g_8588(CPU*);extern "C" void g_85c0(CPU*);extern "C" void g_85ec(CPU*);extern "C" void g_8654(CPU*);
+OVERRIDE(8654){memset(stat,0,sizeof stat);g_8654(c);}
+OVERRIDE(8588){if(!g_new.on){g_8588(c);return;}int p=(int16_t)A0,k=(int)A1;if(p>=0&&p<8&&k>=0&&k<24)stat[p][k]+=A2;if(p<4)g_8588(c);}
+OVERRIDE(85ec){if(!g_new.on){g_85ec(c);return;}int p=(int16_t)A0,k=(int)A1;if(p>=0&&p<8&&k>=0&&k<24&&(int)A2>(int)stat[p][k])stat[p][k]=A2;if(p<4)g_85ec(c);}
+OVERRIDE(85c0){if(!g_new.on){g_85c0(c);return;}int p=(int16_t)A0,k=(int)A1;RET(p>=0&&p<8&&k>=0&&k<24?stat[p][k]:0);}
+uint32_t newmode_stat(int p,int k){return stat[p&7][k];}
+// the mission is created with our player list
+extern "C" void g_9b484(CPU*);OVERRIDE(9b484){if(!g_new.on){g_9b484(c);return;}static uint32_t mem=0;if(!mem)mem=gmalloc(128);uint32_t sp=c->r[13];bool ai=false;for(int i=0;i<g_new.n;i++){W32(mem+4*i,(uint32_t)g_new.s[i].team);W32(mem+32+4*i,(uint32_t)g_new.s[i].color);W8(mem+64+i,g_new.s[i].kind==2);ai|=g_new.s[i].kind==2;}
+  A2=(uint32_t)g_new.n;A3=mem;W32(sp,mem+32);W32(sp+16,ai);W32(sp+20,mem+64);W32(sp+24,0);g_9b484(c);}
+extern "C" void g_68458(CPU*);OVERRIDE(68458){if(g_new.on)A1=(uint32_t)g_new.local;g_68458(c);}
+// map loader, second half: who owns what. The original counts on its stack, four players at most
+HOOK(21374,21788){if(!g_new.on)return 0;uint32_t sp=c->r[13],h=R32(sp+0xa0),world=R32(sp+0x50);int n=(int)R32(sp+0x9c);bool has[8]={};int units[8]={},other[8]={};
+  auto walk=[&](uint32_t sec,uint32_t po,uint32_t no,auto f){uint32_t p=R32(h+sec);if((int)R32(p)<=0)return;p+=4;for(int g=0;g<4000;g++){uint32_t o=R32(p+po);if(o>=1&&o<=8)f((int)o-1);uint32_t x=R32(p+no);if(!x)break;p=x;}};
+  walk(0x14,0x10,0x18,[&](int p){has[p]=true;});walk(0x24,0x10,0x18,[&](int p){has[p]=true;});walk(0x18,0x14,0x20,[&](int p){units[p]++;});walk(0x20,0x14,0x20,[&](int p){other[p]++;});
+  for(int i=0;i<n&&i<8;i++){uint32_t pl=call(c,0x4933c,{world,(uint32_t)i});call(c,0x492d4,{pl,(uint32_t)units[i]});if(has[i]||units[i]>0||other[i]>0)call(c,0x8588,{(uint32_t)i,0,1});}return 1;}
+// the list of computer/auto-pilot minds has room for four inside its owner: give it a bigger one
+HOOK(20f48,20f5c){uint32_t sp=c->r[13],o=R32(sp+0x48);int n=(int)R32(sp+0x9c);if(!g_new.on||n<=4)return 0;static uint32_t b=0;if(!b)b=gmalloc(32);memset(G+b,0,32);W32(o+0x1c,R32(sp+0x68));W32(o+0x30,b);W32(o+0x34,b+4*(uint32_t)n);W32(o+0x38,b+32);return 1;}
+// scrap heaps and batteries: 32 in the original
+extern "C" void g_d500(CPU*);OVERRIDE(d500){uint32_t o=A0;g_d500(c);if(!g_new.on)return;static uint32_t b=0;if(!b)b=gmalloc(24*400);W32(o+0x30c,b);W32(o+0x310,b);W32(o+0x314,b+24*399);}
+// unit limits: the same start, six more with every further flag, nothing on top of that
+HOOK(212fc,212fc){if(!g_new.on)return 0;uint32_t sp=c->r[13],h=R32(sp+0xa0),world=R32(sp+0x50),par=R32(h+0x30);int n=(int)R32(sp+0x9c);
+  for(int i=0;i<n;i++){uint32_t pl=call(c,0x4933c,{world,(uint32_t)i}),q=par+32*i;int start=(int)R32(q)+2;call(c,0x49294,{pl,(uint32_t)(start-6)});call(c,0x4928c,{pl,30000});W32(pl+0x270,R32(q+24));}
+  W32(h+0x30,par+0x80);return 0;}
+// units that do not count against the limit, per player: four counters on the stack in the original
+HOOK(54918,54990){if(!g_new.on)return 0;int n[8]={};for(uint32_t u=R32(c->r[5]+0x2c);u;u=R32(u+0x388))if(!R32(u+0x2f0)&&!R32(u+0x308)){int p=(int16_t)R16(call(c,0x4fdc0,{u+700})+0x178);if(p>=0&&p<8)n[p]++;}for(int i=0;i<(int)R32(c->r[6]);i++)call(c,0x492dc,{call(c,0x4933c,{c->r[6],(uint32_t)i}),(uint32_t)n[i&7]});return 1;}
+HOOK(49558,49558){if(g_new.on)c->r[2]=c->r[3]*6;return 0;}
+HOOK(495b8,495b8){if(g_new.on)c->r[1]=c->r[9]*6;return 0;}
+// ---------------------------------------------------------------- finding the way on big maps
+// The original guides units through at most 255 areas. Here every destination gets a distance map instead.
+struct Field{int target;uint64_t stamp;std::vector<uint16_t> d;};static std::vector<Field> fields;static uint64_t fclock=0;static std::vector<uint8_t> wall;static int PW=0,PH=0;
+static void readwalls(uint32_t pf){PW=(int)R32(pf)*16;PH=(int)R32(pf+4)*12;uint32_t b=R32(pf+8);wall.resize((size_t)PW*PH);for(int x=0;x<PW;x++)for(int y=0;y<PH;y++)wall[(size_t)y*PW+x]=R32(b+4*((uint32_t)PH*(x>>4)+y))>>(x&15)&1;fields.clear();}
+// short-range search: its table of 8x8 blocks holds 100 of them, a big map has up to 360
+extern "C" void g_449b0(CPU*);OVERRIDE(449b0){if(!g_new.on){g_449b0(c);return;}static uint32_t tab=0,pool=0;if(!tab){tab=gmalloc(4*1024);pool=gmalloc(512*1024);}uint32_t o=A0;int a=((int16_t)(A1-1)>>3)+1,b=((int16_t)(A2-1)>>3)+1;W32(o+0x194,(uint32_t)a);W32(o+0x19c,(uint32_t)(a*b));W32(o+0x190,tab);W32(o+0x198,(uint32_t)b);W32(o+0x1a0,pool);W32(o+0x1a4,pool);}
+extern "C" void g_468c4(CPU*);OVERRIDE(468c4){int x=(int16_t)A1,y=(int16_t)A2;g_468c4(c);if(g_new.on&&!wall.empty()&&x>=0&&y>=0&&x<PW&&y<PH){wall.clear();}}
+static const std::vector<uint16_t>&field(int t){for(auto&f:fields)if(f.target==t){f.stamp=++fclock;return f.d;}if(fields.size()>=64){size_t o=0;for(size_t i=1;i<fields.size();i++)if(fields[i].stamp<fields[o].stamp)o=i;fields.erase(fields.begin()+(long)o);}
+  fields.push_back({t,++fclock,std::vector<uint16_t>((size_t)PW*PH,0xffff)});auto&d=fields.back().d;
+  // straight steps cost 2, diagonal ones 3 (and never cut a corner): buckets of growing distance
+  std::vector<int> b[4];b[0].push_back(t);d[t]=0;size_t left=1;for(uint32_t k=0;left;k++){auto&q=b[k&3];for(size_t i=0;i<q.size();i++){int p=q[i],x=p%PW,y=p/PW;left--;if(d[p]!=k)continue;for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;int X=x+dx,Y=y+dy;if(X<0||Y<0||X>=PW||Y>=PH)continue;int n=Y*PW+X;if(wall[n])continue;if(dx&&dy&&(wall[(size_t)y*PW+X]||wall[(size_t)Y*PW+x]))continue;uint32_t nd=k+(dx&&dy?3:2);if(nd<d[n]&&nd<0xfff0){d[n]=(uint16_t)nd;b[nd&3].push_back(n);left++;}}}q.clear();}return d;}
+extern "C" void g_46948(CPU*);OVERRIDE(46948){if(!g_new.on){g_46948(c);return;}uint32_t pf=R32(A0+4);int x=(int16_t)A1,y=(int16_t)A2,tx=(int16_t)A3,ty=(int16_t)R32(c->r[13]);uint32_t out=R32(c->r[13]+4);if(wall.empty()||PW!=(int)R32(pf)*16)readwalls(pf);
+  static int dbg=0;bool say=g_verbose&&dbg<4000;if(say){dbg++;logf_("path %d,%d -> %d,%d walls %d %d size %dx%d",x,y,tx,ty,wall[(size_t)y*PW+x],wall[(size_t)ty*PW+tx],PW,PH);}
+  auto in=[&](int X,int Y){return X>=0&&Y>=0&&X<PW&&Y<PH;};if(!in(x,y)||!in(tx,ty))RET(0);
+  // a blocked destination (a building, say): head for the closest free cell next to it
+  auto nearfree=[&](int&X,int&Y,int fx,int fy){if(!wall[(size_t)Y*PW+X])return true;for(int r=1;r<9;r++){int bd=1<<30,bx=0,by=0;for(int dy=-r;dy<=r;dy++)for(int dx=-r;dx<=r;dx++){if(std::max(abs(dx),abs(dy))!=r||!in(X+dx,Y+dy)||wall[(size_t)(Y+dy)*PW+X+dx])continue;int d=dx*dx+dy*dy;d=d*4096+(X+dx-fx)*(X+dx-fx)+(Y+dy-fy)*(Y+dy-fy);if(d<bd){bd=d;bx=X+dx;by=Y+dy;}}if(bd<1<<30){X=bx;Y=by;return true;}}return false;};
+  if(!nearfree(tx,ty,x,y)||!nearfree(x,y,tx,ty))RET(0);const auto&d=field(ty*PW+tx);int p=y*PW+x;if(d[p]==0xffff||d[p]<=12)RET(0);
+  for(int s=0;s<7;s++){int best=d[p],bp=p,X=p%PW,Y=p/PW;for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){if((!dx&&!dy)||!in(X+dx,Y+dy))continue;int n=(Y+dy)*PW+X+dx;if(wall[n]||(dx&&dy&&(wall[(size_t)Y*PW+X+dx]||wall[(size_t)(Y+dy)*PW+X])))continue;if(d[n]<best){best=d[n];bp=n;}}if(bp==p)break;p=bp;}
+  W32(out,(uint32_t)(p/PW)|(uint32_t)(p%PW)<<16);RET(1);}
+// ---------------------------------------------------------------- starting
+void newmode_launch(CPU*c){std::string dir=std::string(APPDIR)+"/data/missions/";char nm[8];snprintf(nm,8,"MP_%02d",g_new.map);std::string d=dir+nm+"/";vfs_mem_clear(dir);
+  bool ok=mapgen(g_new.map,g_new.seed,g_new.n,12,[&](const std::string&f,std::vector<uint8_t>&o){return vfs_read(d+f,o);},gm);if(!ok){logf_("map generator failed");return;}
+  if(!getenv("ROBO_ORIG")){vfs_mem(d+"gameplaymap.bin",gm.gameplay);vfs_mem(d+"pathfmap.bin",gm.path);vfs_mem(d+"terrain1.scr",gm.scr1);vfs_mem(d+"terrain2.scr",gm.scr2);vfs_mem(d+"minimap/0.pvr",gm.mini0);vfs_mem(d+"minimap/1.pvr",gm.mini1);if(!gm.tex1.empty())vfs_mem(d+"terrain/0.pvr",gm.tex1);}
+  ticks=0;g_new.on=true;wall.clear();fields.clear();uint32_t cfg=gmalloc(64);memset(G+cfg,0,64);int n=std::min(4,g_new.n);W32(cfg+0x24,(uint32_t)(g_new.map-1));W32(cfg+0x28,(uint32_t)n);for(int i=0;i<n;i++){W8(cfg+0x34+i,i!=std::min(3,g_new.local));W8(cfg+0x38+i,(uint8_t)i);W8(cfg+0x3c+i,(uint8_t)i);}
+  logf_("new mode: map %d seed %u, %d players, %dx%d cells, score %d",g_new.map,g_new.seed,g_new.n,gm.w,gm.h,gm.score);call(c,0x64cd4,{cfg,1});gfree(cfg);}
+void newmode_test(CPU*c){static int st=0;static uint64_t t0=0;if(st)return;const char*e=getenv("ROBO_NEW");if(!e){st=1;return;}if(!t0)t0=now_ns();if(now_ns()-t0<6000000000ull)return;st=1;int m=1,s=1,n=8,l=0;sscanf(e,"%d %d %d %d",&m,&s,&n,&l);g_new.map=m;g_new.seed=(uint32_t)s;g_new.n=n;g_new.local=l;for(int i=0;i<n;i++){g_new.s[i].kind=i==l&&!getenv("ROBO_ALLAI")?1:2;g_new.s[i].color=i;g_new.s[i].team=i;}newmode_launch(c);}
+extern "C" void g_af338(CPU*);OVERRIDE(af338){static int sp=-1;if(sp<0){const char*e=getenv("ROBO_SPEED");sp=e?atoi(e):1;}if(g_new.on)A1*=(uint32_t)sp;g_af338(c);}
+extern "C" void g_381c4(CPU*);OVERRIDE(381c4){g_381c4(c);if(!g_new.on)return;ticks++;if(g_verbose&&ticks%900==0){uint32_t w=R32(0x103948);std::string t;if(w)for(int i=0;i<g_new.n;i++){uint32_t p=call(c,0x4933c,{w+292,(uint32_t)i});char b[64];snprintf(b,64," %d:%d/%d f%d",i,(int16_t)R16(p),(int16_t)R16(p+4)*6+(int16_t)R16(p+6),(int16_t)R16(p+4));t+=b;}logf_("tick %d%s",ticks,t.c_str());}}

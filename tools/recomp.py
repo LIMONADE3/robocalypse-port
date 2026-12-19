@@ -312,6 +312,8 @@ for (n,g),v in S.items():
             x=rd(v[0]+4*i)
             if T0<=x<T1 and x%4==0: PTR.add(x)
 traps={}
+# HOOK(addr,target) in src: call k_addr() before that instruction, continue at target if it returns non-zero
+HOOKS={int(a,16):int(b,16) for x in glob.glob(srcdir+'/*.cpp') for a,b in re.findall(r'\bHOOK\(([0-9a-f]+),([0-9a-f]+)\)',open(x,encoding='utf8').read())}
 def build(f):
     code={};todo=[f];lab=set()
     while todo:
@@ -324,6 +326,7 @@ def build(f):
                 traps[a]=str(e);t=('trap(c,0x%x);return;'%a,True,[],14)
             code[a]=t
             for x in t[2]: lab.add(x);todo.append(x)
+            if a in HOOKS: lab.add(HOOKS[a]);todo.append(HOOKS[a])
             if t[1] and t[3]>=14: break
             a+=4
     o=['void f_%x(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;'%f]
@@ -332,7 +335,8 @@ def build(f):
     for a in sorted(code):
         t,e,s_,cd=code[a]
         # fallthrough across a gap cannot happen: blocks are contiguous
-        o.append(('L_%x: '%a if a in lab else '')+('if(%s){%s}'%(CC[cd],t) if cd<14 else t or ';'))
+        if a in HOOKS: o.append(('L_%x: '%a if a in lab else '')+'if(k_%x(c))goto L_%x;'%(a,HOOKS[a]))
+        o.append(('L_%x: '%a if a in lab and a not in HOOKS else '')+('if(%s){%s}'%(CC[cd],t) if cd<14 else t or ';'))
     o.append('}')
     return '\n'.join(o)
 funcs={};work=set(SPLIT)
@@ -355,6 +359,7 @@ with open(out+'/funcs.h','w') as h:
     h.write('#pragma once\n#include "cpu.h"\n')
     for f in names: h.write('void f_%x(CPU*);\n'%f)
     for n in imports: h.write('void %s(CPU*);\n'%san(n))
+    for a in sorted(HOOKS): h.write('int k_%x(CPU*);\n'%a)
 src=''.join(open(x,encoding='utf8').read() for x in glob.glob(srcdir+'/*.c')+glob.glob(srcdir+'/*.cpp'))
 ovr={int(x,16) for x in re.findall(r'\bOVERRIDE\(([0-9a-f]+)\)',src)}
 have=set(re.findall(r'\b(?:H|FATAL)\((h\w+)\)',src))

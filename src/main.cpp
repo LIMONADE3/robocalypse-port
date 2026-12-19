@@ -96,6 +96,11 @@ bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);SDL_Event e;while(S
   return !quit;}
 void plat_present(){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);
   if(!shot.empty()){gl_dump(shot.c_str(),w,h);logf_("shot %s",shot.c_str());shot.clear();}SDL_GL_SwapWindow(W);gl_rebind();}
+#if defined(__linux__)&&!defined(__ANDROID__)
+#include <execinfo.h>
+#include <signal.h>
+static void crash(int n){void*b[40];int k=backtrace(b,40);backtrace_symbols_fd(b,k,2);signal(n,SIG_DFL);raise(n);}
+#endif
 static void loadini(const std::string&p){FILE*f=fopen(p.c_str(),"r");if(!f)return;char b[512];while(fgets(b,sizeof b,f)){std::string s=b;while(!s.empty()&&isspace((unsigned char)s.back()))s.pop_back();size_t q=s.find('=');if(q==std::string::npos||s[0]=='#')continue;std::string k=s.substr(0,q),v=s.substr(q+1);if(k=="peer"&&!v.empty())g_peers.push_back(v);if(k=="bind")g_bind=v;if(k=="zoom"&&PC&&atof(v.c_str())>0)g_zoom=g_zoom_want=std::min(2.2f,std::max(.7f,(float)atof(v.c_str())));if(k=="panels"&&PC&&atof(v.c_str())>0)g_panel=std::min(1.f,std::max(.3f,(float)atof(v.c_str())));if(k=="verbose")g_verbose=atoi(v.c_str())!=0;if(k=="name")SDL_setenv("ROBO_NAME",v.c_str(),1);}fclose(f);}
 int main(int argc,char**argv){std::string ipa,dir;
 #ifdef __ANDROID__
@@ -123,4 +128,7 @@ int main(int argc,char**argv){std::string ipa,dir;
   mkdir(g_save.c_str(),0755);
 #endif
   {std::string p=g_save+"/machine.id";FILE*f=fopen(p.c_str(),"rb");if(!f||fread(g_mac,1,6,f)!=6){srand((unsigned)time(0)^(unsigned)SDL_GetPerformanceCounter()^(unsigned)(uintptr_t)&p);for(auto&x:g_mac)x=(uint8_t)(rand()>>4);g_mac[0]=(g_mac[0]&0xfe)|2;FILE*o=fopen(p.c_str(),"wb");if(o){fwrite(g_mac,1,6,o);fclose(o);}}if(f)fclose(f);}
+#if defined(__linux__)&&!defined(__ANDROID__)
+  if(g_verbose)signal(SIGSEGV,crash);
+#endif
   int r=game_main(ipa);if(r)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Robocalypse",r==2?("Could not read the game file:\n"+ipa).c_str():"Could not start graphics.",0);return r;}

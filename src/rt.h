@@ -8,6 +8,8 @@
 #define H(n) extern "C" void n(CPU*c)
 // OVERRIDE(addr) replaces a recompiled game function; the original stays callable as g_<addr>
 #define OVERRIDE(a) extern "C" void o_##a(CPU*c)
+// HOOK(addr,target): runs before the instruction at addr inside its function; return true to continue at target instead
+#define HOOK(a,t) extern "C" int k_##a(CPU*c)
 #define A0 c->r[0]
 #define A1 c->r[1]
 #define A2 c->r[2]
@@ -36,6 +38,7 @@ bool vfs_open_ipa(const std::string&path);
 bool vfs_read(const std::string&guest,std::vector<uint8_t>&out);
 bool vfs_exists(const std::string&guest);
 std::string vfs_host(const std::string&guest);          // writable area
+void vfs_mem(const std::string&guest,std::vector<uint8_t> data);void vfs_mem_clear(const std::string&prefix); // files that exist only in memory
 extern const char*APPDIR;extern const char*DOCDIR;
 // objc
 uint32_t ns_string(const std::string&s);std::string str_of(uint32_t o);

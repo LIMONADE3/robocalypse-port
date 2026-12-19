@@ -1,5 +1,6 @@
 // Objective-C runtime plus the small part of Foundation / CoreFoundation / UIKit the game uses.
 #include "rt.h"
+void newmode_test(CPU*);
 #include <stdlib.h>
 #include <time.h>
 #include <algorithm>
@@ -129,7 +130,7 @@ H(h_UIApplicationMain){logf_("UIApplicationMain");uint32_t K[8];for(int i=0;i<8;
   app=mkobj("UIApplication");window_=mkobj("UIWindow");delegate=galloc(byname("Robocalypse_iPhoneAppDelegate"));rootvc=galloc(byname("RotationViewController"));view_=galloc(byname("EAGLView"));cxxctor(c,view_);
   W32(delegate+4,window_);W32(delegate+8,view_);W32(delegate+12,rootvc);W32(rootvc+120,view_);
   msg(c,view_,"initWithCoder:",{0});msg(c,delegate,"applicationDidFinishLaunching:",{app});msg(c,view_,"layoutSubviews");msg(c,delegate,"applicationDidBecomeActive:",{app});
-  while(plat_pump(c)){
+  while(plat_pump(c)){newmode_test(c);
     if(g_active!=was){was=g_active;msg(c,delegate,was?"applicationDidBecomeActive:":"applicationWillResignActive:",{app});}
     uint64_t now=now_ns(),nx=now+10000000;
     for(size_t i=0;i<timers.size();i++){Tm t=timers[i];if(!t.obj||t.next>now){if(t.obj)nx=std::min(nx,t.next);continue;}

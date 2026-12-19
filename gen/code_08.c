@@ -8405,7 +8405,8 @@ if(!Z){goto L_548e8;}
 L_5490c: r[1]=R32(r[5]+0x1cu);
 r[12]=(uint32_t)((int32_t)r[1]>>31);
 goto L_5487c;
-L_54918: r[0]=R32(r[5]+0x2cu);
+L_54918: if(k_54918(c))goto L_54990;
+r[0]=R32(r[5]+0x2cu);
 r[4]=0x0u;
 W16(r[13]+0x6u,r[4]);
 {uint32_t x=r[0],y=0x0u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
@@ -8435,7 +8436,7 @@ L_54980: r[0]=r[6];
 r[14]=0x54988u;f_49378(c);
 {uint32_t x=r[4],y=r[0],t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
 if((N!=V)){goto L_54964;}
-r[1]=R32(r[5]+0x1cu);
+L_54990: r[1]=R32(r[5]+0x1cu);
 r[12]=0xb60b60b7u;
 r[3]=(uint32_t)((int32_t)r[1]>>31);
 {uint64_t t=(uint64_t)((int64_t)(int32_t)r[1]*(int32_t)r[12]);r[2]=(uint32_t)t;r[12]=(uint32_t)(t>>32);}

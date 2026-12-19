@@ -39,9 +39,13 @@ static bool openzip(const std::string&path,bool overlay){FILE*f=fopen(path.c_str
   return !zip.empty();}
 bool vfs_open_ipa(const std::string&p){if(!openzip(p,false))return false;size_t k=p.find_last_of("/\\");std::string d=k==std::string::npos?"":p.substr(0,k+1);if(openzip(d+"music.pak",true))logf_("music pack loaded");return true;}
 std::string vfs_host(const std::string&g){std::string p=norm(g);if(p.compare(0,strlen(DOCDIR),DOCDIR)==0)return g_save+p.substr(strlen(DOCDIR));return "";}
-bool vfs_exists(const std::string&g){std::string h=vfs_host(g);if(!h.empty()){struct stat s;return stat(h.c_str(),&s)==0;}std::string k=low(norm(g));while(k.size()>1&&k.back()=='/')k.pop_back();return zip.count(k)!=0||tree.count(k)!=0;}
+static std::unordered_map<std::string,std::vector<uint8_t>> memf;static std::mutex mm;
+void vfs_mem(const std::string&g,std::vector<uint8_t> d){std::string n=norm(g),k=low(n);std::lock_guard<std::mutex> l(mm);memf[k]=std::move(d);if(!zip.count(k))addtree(n);}
+void vfs_mem_clear(const std::string&pre){std::string k=low(norm(pre));std::lock_guard<std::mutex> l(mm);for(auto i=memf.begin();i!=memf.end();)if(i->first.compare(0,k.size(),k)==0)i=memf.erase(i);else++i;}
+bool vfs_exists(const std::string&g){std::string h=vfs_host(g);if(!h.empty()){struct stat s;return stat(h.c_str(),&s)==0;}std::string k=low(norm(g));while(k.size()>1&&k.back()=='/')k.pop_back();{std::lock_guard<std::mutex> l(mm);if(memf.count(k))return true;}return zip.count(k)!=0||tree.count(k)!=0;}
 bool vfs_read(const std::string&g,std::vector<uint8_t>&o){std::string h=vfs_host(g);o.clear();
   if(!h.empty()){FILE*f=fopen(h.c_str(),"rb");if(!f)return false;uint8_t b[8192];size_t n;while((n=fread(b,1,sizeof b,f)))o.insert(o.end(),b,b+n);fclose(f);return true;}
+  {std::lock_guard<std::mutex> l(mm);auto m=memf.find(low(norm(g)));if(m!=memf.end()){o=m->second;return true;}}
   auto i=zip.find(low(norm(g)));if(i==zip.end())return false;Ent e=i->second;std::vector<uint8_t> c(e.csz);{std::lock_guard<std::mutex> l(zm);uint8_t lh[30];fseek(e.f,e.off,SEEK_SET);if(fread(lh,1,30,e.f)!=30)return false;fseek(e.f,e.off+30+u2(lh+26)+u2(lh+28),SEEK_SET);if(fread(c.data(),1,e.csz,e.f)!=e.csz)return false;}
   if(e.m==0){o.swap(c);return true;}o.reserve(e.usz);Inf f;f.p=c.data();f.e=f.p+c.size();return f.run(o)&&o.size()==e.usz;}
 // ---- stdio
@@ -53,7 +57,7 @@ static void flush(GF*f){if(!f->dirty)return;std::string t=f->host+".tmp";FILE*o=
 // PC: there is no slide-to-pause strip, so the in-game advice names the key instead (texts are 32-bit characters; only the loaded copy changes)
 extern bool g_pc;static void pc_text(std::vector<uint8_t>&d){static const char*o="use the <\"Slide to pause\"> function. Then <\"Slide to resume\"> to get back in the action.",*r="press <Escape>. Press it again to get back in the action.";
   size_t n=strlen(o),m=strlen(r);for(size_t i=0;i+4*n<=d.size();i+=4){size_t k=0;while(k<n&&u4(&d[i+4*k])==(uint8_t)o[k])k++;if(k<n)continue;for(k=0;k<n;k++){d[i+4*k]=k<m?(uint8_t)r[k]:0;}}}
-H(h_fopen){std::string p=gs(A0),m=gs(A1);GF*f=new GF;bool w=m[0]=='w',a=m[0]=='a',plus=m.find('+')!=std::string::npos;bool ok=true;
+void gbt(CPU*,const char*);H(h_fopen){if(getenv("ROBO_BT")&&(strstr(gs(A0),"missions/")||strstr(gs(A0),"mpmaps")))gbt(c,gs(A0));std::string p=gs(A0),m=gs(A1);GF*f=new GF;bool w=m[0]=='w',a=m[0]=='a',plus=m.find('+')!=std::string::npos;bool ok=true;
   if(w||a||plus){f->host=vfs_host(p);f->wr=true;f->ap=a;ok=!f->host.empty();if(ok&&!w)ok=vfs_read(p,f->d)||a;if(w)f->dirty=true;if(a)f->pos=f->d.size();}else ok=vfs_read(p,f->d);
   if(g_verbose)logf_("fopen %s %s -> %s",p.c_str(),m.c_str(),ok?"ok":"FAIL");if(!ok){delete f;W32(c->err,2);RET(0);}
   if(g_pc&&(p.find("triggers.bin")!=std::string::npos||p.find("dialogs.bin")!=std::string::npos||p.find("hints.bin")!=std::string::npos))pc_text(f->d);
