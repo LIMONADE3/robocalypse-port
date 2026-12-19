@@ -19,8 +19,6 @@ OVERRIDE(d1d70){uint32_t p=A1;int x=S32(p),y=S32(p+4),x2=S32(p+8),y2=S32(p+12);i
 struct Win{uint32_t a,b;std::string name;bool mission;};static std::vector<Win> wins;
 static const std::set<std::string> MIS={"FlagButtons","HeroSelectedState","HQSelectedState","CYSelectedState","TurretSelectedState","HFSelectedState","ConstrSlotState","ResearchState","MissionMap","Minimap","InfoPanel","PausePanelSP","PausePanelMP","CommonMissionUI","CommonInvertedMissionUI","DIALOG","DIALOG_Tutorial","NOTIFY","Objectives"};
 void ui_loaded(uint32_t p,uint32_t n){static uint32_t base=0,got=0;if(!got)base=p;got+=n;if(got!=153392)return;got=0;wins.clear();uint32_t o=base+4;for(uint32_t i=0;i<R32(base);i++){uint32_t sz=R32(o+8);std::string nm=gs(o+R32(o+4));wins.push_back({o,o+sz,nm,MIS.count(nm)!=0});o+=sz;}if(g_verbose)logf_("ui table at %x, %zu windows",base,wins.size());}
-// record layout: rectangle at +12, record size at +44, name is the last string in the record
-static uint32_t elname(uint32_t rect){uint32_t p=rect-12,e=p+R32(p+44)-1;while(e>p&&!R8(e))e--;while(e>p&&R8(e-1)>32&&R8(e-1)<127)e--;return e;}
 static Win*winof(uint32_t a){for(auto&w:wins)if(a>=w.a&&a<w.b)return &w;return nullptr;}
 // element rectangle relative to the screen centre + edge anchors (1 left, 2 right, 4 top, 8 bottom) -> screen rectangle
 OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up?g_lw:g_lh,ch=up?g_lh:g_lw;Win*w=winof(r);
@@ -42,8 +40,6 @@ OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up
   int aw=up?320:480,ah=up?480:320;      // menus keep their original arrangement, centred
   if(x1<=-240&&y1<=-240&&x2>=240&&y2>=240){                              // full-screen picture: enlarge evenly until it covers the screen
     float s=std::max(1.f,std::max(cw/(up?320.f:480.f),ch/(up?480.f:320.f)));x1=(int)floorf(x1*s);y1=(int)floorf(y1*s);x2=(int)ceilf(x2*s);y2=(int)ceilf(y2*s);}
-  else if(w&&w->name=="MainMenu"&&!strcmp(gs(elname(r)),"ANIMATION_MM")){  // shine on the title logo follows the picture behind it
-    float s=std::max(1.f,std::max(cw/(up?320.f:480.f),ch/(up?480.f:320.f)));x1=(int)lrintf(x1*s);y1=(int)lrintf(y1*s);x2=(int)lrintf(x2*s);y2=(int)lrintf(y2*s);}
   int dx=aw/2-160,dy=ah/2-240;
   if(f&1){x1-=dx;x2-=dx;}if(f&2){x1+=dx;x2+=dx;}if(f&4){y1-=dy;y2-=dy;}if(f&8){y1+=dy;y2+=dy;}
   W32(o,x1+g_lw/2);W32(o+4,y1+g_lh/2);W32(o+8,x2+g_lw/2);W32(o+12,y2+g_lh/2);}
@@ -65,3 +61,10 @@ OVERRIDE(5823c){uint32_t v=A0+108;int w,h;fieldSize(c,w,h);int r[8];for(int i=0;
 // minimap: outline of the visible part, scaled by the 4.12 factors at +0x8780/+0x8784
 extern "C" void g_60388(CPU*);
 OVERRIDE(60388){uint32_t b=A0+32768+0x780;int w,h;fieldSize(c,w,h);W32(b+16,S32(b+8)+((w*S32(b)+2048)>>12));W32(b+20,S32(b+12)+((h*S32(b+4)+2048)>>12));g_60388(c);}
+// ---- title logo shine: an animation that redraws patches of the background picture. Enlarge those patches about the
+// screen centre by the same amount as the picture, so they stay exactly on top of it.
+static float shine=0;
+// called by gl.cpp for every indexed draw; each patch is one quad of 16-bit x,y,... freshly built by the game
+void shine_quad(uint32_t v,int stride){if(shine<=1)return;for(int i=0;i<4;i++){uint32_t q=v+stride*i;int x=(int16_t)R16(q),y=(int16_t)R16(q+2);W16(q,(uint32_t)lrintf(g_lw/2+(x-g_lw/2)*shine));W16(q+2,(uint32_t)lrintf(g_lh/2+(y-g_lh/2)*shine));}}
+extern "C" void g_b9658(CPU*);
+OVERRIDE(b9658){uint32_t n=R32(A0+0x28);if(n&&!strcmp(gs(n),"ANIMATION_MM"))shine=std::max(g_lh/480.f,g_lw/320.f);g_b9658(c);shine=0;}

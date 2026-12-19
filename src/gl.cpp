@@ -63,7 +63,8 @@ static void prep(uint32_t lo,uint32_t hi){static std::vector<F> b[6];E t;int st;
   if(va.on){p=conv(va,lo,hi,b[0],t,st,false);pVertexPointer(va.n,t,st,p);}if(ca.on){p=conv(ca,lo,hi,b[1],t,st,true);pColorPointer(ca.n,t,st,p);}
   int keep=cat;for(int i=0;i<4;i++)if(ta[i].on){if(i!=keep)pClientActiveTexture(0x84C0+i);p=conv(ta[i],lo,hi,b[2+i],t,st,false);pTexCoordPointer(ta[i].n,t,st,p);if(i!=keep)pClientActiveTexture(0x84C0+keep);}}
 H(h_glDrawArrays){if(!A2||!va.on)return;prep(A1,A1+A2-1);pDrawArrays(A0,A1,A2);}
-H(h_glDrawElements){if(!A1||!va.on)return;uint32_t lo=~0u,hi=0;for(uint32_t i=0;i<A1;i++){uint32_t x=A2==0x1401?R8(A3+i):R16(A3+2*i);lo=std::min(lo,x);hi=std::max(hi,x);}prep(lo,hi);pDrawElements(A0,A1,A2,G+A3);}
+void shine_quad(uint32_t v,int stride);
+H(h_glDrawElements){if(A1==6&&va.t==0x1402&&va.st)shine_quad(va.p,va.st);if(!A1||!va.on)return;uint32_t lo=~0u,hi=0;for(uint32_t i=0;i<A1;i++){uint32_t x=A2==0x1401?R8(A3+i):R16(A3+2*i);lo=std::min(lo,x);hi=std::max(hi,x);}prep(lo,hi);pDrawElements(A0,A1,A2,G+A3);}
 H(h_glAlphaFuncx){pAlphaFunc(A0,FX(A1));} H(h_glBindTexture){pBindTexture(A0,A1);} H(h_glBlendFunc){pBlendFunc(A0,A1);} H(h_glClear){pClear(A0);} H(h_glClearColor){pClearColor(u2f(A0),u2f(A1),u2f(A2),u2f(A3));} H(h_glColor4x){pColor4f(FX(A0),FX(A1),FX(A2),FX(A3));}
 H(h_glDeleteTextures){pDeleteTextures(A0,(uint32_t*)(void*)(G+A1));} H(h_glGenTextures){pGenTextures(A0,(uint32_t*)(void*)(G+A1));} H(h_glDepthMask){pDepthMask((uint8_t)A0);} H(h_glDisable){pDisable(A0);} H(h_glEnable){pEnable(A0);}
 H(h_glGetError){pGetError();RET(0);} H(h_glGetFloatv){pGetFloatv(A0,(F*)(void*)(G+A1));} H(h_glGetIntegerv){I v[16]={0};pGetIntegerv(A0,v);if(A0==0xBA2||A0==0xC10){for(int i=0;i<4;i++)W32(A1+4*i,A0==0xBA2?vpL[i]:scL[i]);return;}if(A0==0xD33&&v[0]>1024)v[0]=1024;if(A0==0x84E2&&v[0]>2)v[0]=2;int n=A0==0xD3A?2:A0==0xC10?4:1;for(int i=0;i<n;i++)W32(A1+4*i,v[i]);}

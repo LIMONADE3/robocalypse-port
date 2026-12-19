@@ -16,7 +16,8 @@ r[2]=r[2]^0x1u;
 r[3]=R32(r[9]+0x20u);
 calli(c,r[3]); return;
 }
-void f_b9658(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_b9658(CPU*);
+void g_b9658(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[1]=r[0];
 r[0]=R32(r[0]+0x34u);
 {uint32_t x=r[0],y=0x0u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
@@ -29,6 +30,7 @@ r[3]=R32(r[0]);
 r[3]=R32(r[3]+0x4cu);
 calli(c,r[3]); return;
 }
+void f_b9658(CPU*c){o_b9658(c);}
 void f_b9688(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-8;W32(t+0,r[7]);W32(t+4,r[14]);r[13]-=8;}
 r[7]=r[13]+0x0u;
