@@ -24,6 +24,10 @@ in the Files app put `Robocalypse.ipa` (the original game) and `music.pak` in th
 Apple only lets approved apps use multicast, so automatic lobby discovery does not work on iPhone: set `peer=` in
 `robocalypse.ini` on the iPhone AND on the other device, then use Multiplayer -> Local.
 
+## Portrait
+Turn the phone upright (auto-rotate, or rotation locked to portrait). In missions the battlefield is on top with the
+stats panel and minimap under it. Menus and pop-ups use the full width. On PC, make the window tall.
+
 ## Crossplay
 * Same Wi-Fi: Multiplayer -> Local -> one player taps Create, the others tap Join. Allow the game through
   the Windows firewall.

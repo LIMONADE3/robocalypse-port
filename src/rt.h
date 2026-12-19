@@ -42,7 +42,7 @@ void app_main(CPU*c);
 // platform / gl
 bool plat_init();bool plat_pump(CPU*c);void plat_present();void plat_sleep(int ms);
 void*plat_glproc(const char*);uint64_t now_ns();
-void gl_init(bool es);void gl_present(int winw,int winh,int rot);void gl_dump(const char*path);
+void gl_init(bool es);void gl_dump(const char*path,int w,int h);
 void touch_event(CPU*c,int phase,float x,float y);
 void audio_mix(int16_t*out,int frames);                 // 44100 stereo
 void audio_poll(CPU*c);
