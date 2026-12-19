@@ -26,7 +26,7 @@ PC controls in a mission:
 | C | Clear flags |
 | Esc | pause menu, and back |
 
-The unit panel (top left) and the map (bottom left) lie on top of the battlefield; `panels=` in `robocalypse.ini` sets their size.
+The unit panel (top right) and the map (bottom left) lie on top of the battlefield, and the camera can go a little past the map edges; `panels=` in `robocalypse.ini` sets their size.
 Saves are in the `save` folder. Settings are in `robocalypse.ini`.
 
 ## Play on Android (64-bit, Android 5+)

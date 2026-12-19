@@ -50,7 +50,7 @@ bool plat_init(){
   measure();
   SDL_AudioSpec s;memset(&s,0,sizeof s);s.freq=44100;s.format=AUDIO_S16SYS;s.channels=2;s.samples=1024;s.callback=cb;if(SDL_OpenAudio(&s,0))logf_("audio: %s",SDL_GetError());else SDL_PauseAudio(0);
   t0=now_ns()/1e9;return true;}
-static void tp(CPU*c,int ph,float x,float y){int w,h;SDL_GetWindowSize(W,&w,&h);float gx,gy;gl_map(w,h,ori,x,y,gx,gy);if(!panel_touch(ph,gx,gy))return;if(ph==0)dialog_touch(gx,gy);touch_event(c,ph,gx,gy);}
+static void tp(CPU*c,int ph,float x,float y){int w,h;SDL_GetWindowSize(W,&w,&h);float gx,gy;gl_map(w,h,ori,x,y,gx,gy);if(ph==0&&g_verbose)logf_("mouse %.0f,%.0f of %dx%d -> %.1f,%.1f ori %d",x,y,w,h,gx,gy,ori);if(!panel_touch(ph,gx,gy))return;if(ph==0)dialog_touch(gx,gy);touch_event(c,ph,gx,gy);}
 // ---- PC only: keyboard and mouse on the battlefield. W A S D / arrows and the middle button move the camera, the wheel zooms.
 // Z attack flag, X defend flag, C clear flags, Escape pause.
 static std::map<int,bool> keys;static bool mid=false;
@@ -90,7 +90,7 @@ bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);SDL_Event e;while(S
    if(w>0&&h>0&&(d!=dev||again==1)){dev=d;again=0;app_orient(c,d);}ori=app_orientation(c)&3;}
   if(!live.empty()){static long pos=0;if(FILE*f=fopen(live.c_str(),"r")){fseek(f,pos,SEEK_SET);char l[256];while(fgets(l,256,f)&&strchr(l,'\n')){pos=ftell(f);addcmd(l,now_ns()/1e9-t0);}fclose(f);}}
   double t=now_ns()/1e9-t0;while(!script.empty()&&script[0].t<=t){Cmd k=script[0];script.erase(script.begin());if(k.op=="down")touch_event(c,0,k.x,k.y);else if(k.op=="move")touch_event(c,1,k.x,k.y);else if(k.op=="up")touch_event(c,3,k.x,k.y);else if(k.op=="wdown")tp(c,0,k.x,k.y);else if(k.op=="wmove")tp(c,1,k.x,k.y);else if(k.op=="wup")tp(c,3,k.x,k.y);else if(k.op=="key"||k.op=="unkey"){SDL_Event q;memset(&q,0,sizeof q);q.type=k.op=="key"?SDL_KEYDOWN:SDL_KEYUP;q.key.keysym.sym=k.a=="esc"?SDLK_ESCAPE:k.a[0];SDL_PushEvent(&q);}
-    else if(k.op=="wheel"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_MOUSEWHEEL;q.wheel.y=(int)k.x;SDL_PushEvent(&q);}
+    else if(k.op=="info"){void dbg_info();dbg_info();}else if(k.op=="wheel"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_MOUSEWHEEL;q.wheel.y=(int)k.x;SDL_PushEvent(&q);}
     else if(k.op=="mid"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONDOWN;q.button.button=2;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEMOTION;q.motion.xrel=(int)k.x;q.motion.yrel=(int)k.y;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONUP;q.button.button=2;SDL_PushEvent(&q);}
     else if(k.op=="size")SDL_SetWindowSize(W,(int)k.x,(int)k.y);else if(k.op=="raw"){gl_raw(k.a.c_str());logf_("raw %s orient %d",k.a.c_str(),app_orientation(c));}else if(k.op=="shot")shot=k.a;else if(k.op=="quit")quit=true;}
   return !quit;}

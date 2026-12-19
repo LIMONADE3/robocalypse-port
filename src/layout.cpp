@@ -2,7 +2,7 @@
 // g_lw x g_lh is the game-unit size of the real screen held upright (never smaller than 320x480).
 #include "rt.h"
 #include <set>
-// PC: the battlefield fills the whole window; the unit and map panels are shrunk and lie on top of it in the left corners,
+// PC: the battlefield fills the whole window; the unit and map panels are shrunk and lie on top of it in the corners (units top right, map bottom left),
 // and the pause panel opens in the middle. On phones the panels keep their own strip, 160 units deep.
 bool g_pc=false;float g_panel=0.6f;static int hud(){return g_pc?0:160;}static int panelSize(){return (int)ceilf(168*g_panel);}
 // callers inside the world renderer only ask "could this be on screen?": answer for either orientation
@@ -26,6 +26,10 @@ void ui_loaded(uint32_t p,uint32_t n){static uint32_t base=0,got=0;if(!got)base=
 static Win*winof(uint32_t a){for(auto&w:wins)if(a>=w.a&&a<w.b)return &w;return nullptr;}
 // element rectangle relative to the screen centre + edge anchors (1 left, 2 right, 4 top, 8 bottom) -> screen rectangle
 static const int PARK=3000; // PC: the small panels live up here, out of everything's way; see panels() below
+static const float FLAGS=.7f;
+// the label on those buttons: drawn by the button code with a size of 1; A0 is the text inside the button (button+64)
+extern "C" void g_b0bf4(CPU*);
+OVERRIDE(b0bf4){if(g_pc&&c->r[14]==0xbb20c){uint32_t n=R32(A0-64+0x28);if(n&&(!strcmp(gs(n),"Action")||!strcmp(gs(n),"Defend")||!strcmp(gs(n),"ClearAll")))W32(c->r[13]+4,f2u_(FLAGS));}g_b0bf4(c);}
 OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up?g_lw:g_lh,ch=up?g_lh:g_lw;Win*w=winof(r);
   int x1=S32(r),y1=S32(r+4),x2=S32(r+8),y2=S32(r+12);
   static std::map<uint64_t,int> seen;if(g_verbose&&!seen[((uint64_t)r<<8)|f|(up?128:0)]++)logf_("ui %s f%d up%d rect %d %d %d %d",w?w->name.c_str():"?",f,up,x1,y1,x2,y2);
@@ -37,13 +41,17 @@ OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up
     if(w->name!="InfoPanel"&&w->name!="Minimap"&&w->name!="PausePanelSP"&&w->name!="PausePanelMP"){
       int fw=up?g_lw:g_lh-hud(),fh=up?g_lh-hud():g_lw,ex=fw-320,ey=fh-320;        // battlefield is fw x fh instead of 320x320
       int cx=(x1+x2)/2,cy=(y1+y2)/2,ml=0,mt=0;bool outside=x2<=0||x1>=320||y2<=0||y1>=320; // outside: black edges around the field
-      if(g_pc&&!outside){if(up){mt=panelSize();ey-=2*mt;}else{ml=panelSize();ex-=ml;}}      // keep buttons clear of the corner panels
+      if(g_pc&&w->name=="FlagButtons"){x1=320-(int)lrintf((320-x1)*FLAGS);x2=320-(int)lrintf((320-x2)*FLAGS);y1=320-(int)lrintf((320-y1)*FLAGS);y2=320-(int)lrintf((320-y2)*FLAGS);} // action, defend, clear: smaller
+      if(g_pc&&!outside&&up){mt=panelSize();ey-=2*mt;}                                       // keep buttons clear of the corner panels
+      int midx=ml+ex/2;if(g_pc&&!up)midx=std::min(midx,ex-panelSize());                       // centred things: not under the unit panel
       bool whole=x1==0&&y1==0&&x2==320&&y2==320;
-      if(w->name=="DIALOG_Tutorial"){x1+=ml+ex/2;x2+=ml+ex/2;y1+=mt+ey/2;y2+=mt+ey/2;}     // framed picture with its text: keep together
+      if(w->name=="DIALOG_Tutorial"){x1+=midx;x2+=midx;y1+=mt+ey/2;y2+=mt+ey/2;}     // framed picture with its text: keep together
       else if(whole&&w->name.compare(0,6,"DIALOG")==0){float k=std::max(fw,fh)/320.f;x1=(int)((fw-320*k)/2);x2=fw-x1;y1=(int)((fh-320*k)/2);y2=fh-y1;}
       else if(w->name=="Objectives"||w->name=="NOTIFY"){if(whole){x1=y1=0;x2=fw;y2=fh;if(g_pc){x1=-2*fw;y1=-2*fh;x2+=2*fw;y2+=2*fh;}} /* PC: still covers the screen when the list is moved aside for the pause menu */
-        else{x1+=ml+ex/2;x2+=ml+ex/2;y1+=mt+ey/2;y2+=mt+ey/2;}} // a list on a dimmed background
-      else{int mx=w->name!="MissionMap"&&w->name.compare(0,6,"DIALOG")?ex:cx>213?ex:cx>107?ex/2:0,my=cy>213?ey:cy>107?ey/2:0;mx+=ml;my+=mt;x1+=mx;x2+=mx;y1+=my;y2+=my;}
+        else{x1+=midx;x2+=midx;y1+=mt+ey/2;y2+=mt+ey/2;}} // a list on a dimmed background
+      else{int mx=w->name!="MissionMap"&&w->name.compare(0,6,"DIALOG")?ex:cx>213?ex:cx>107?midx:0,my=cy>213?ey:cy>107?ey/2:0;if(mx!=midx||!g_pc)mx+=ml;my+=mt;if(g_pc&&!up&&!outside&&!whole){int ps=panelSize();if(cx>213&&y1<ps&&w->name=="MissionMap")my+=ps-24;                      // the X goes below the unit panel
+        if(cx<=107&&y2+my>fh-ps+14)mx+=ps;}                       // and nothing under the map
+      x1+=mx;x2+=mx;y1+=my;y2+=my;}
       if(!up){int t=(g_lw-(g_lh-hud()))/2;x1+=t;x2+=t;y1-=t;y2-=t;}}         // turned about the centre of a non-square panel
     W32(o,x1);W32(o+4,y1);W32(o+8,x2);W32(o+12,y2);return;}
   int aw=up?320:480,ah=up?480:320;      // menus keep their original arrangement, centred
@@ -66,13 +74,16 @@ static void fieldSize(CPU*c,int&w,int&h,bool zoomed=true){if(landscape(c)){w=g_l
 // scroller: view rectangle at +108, map limits at +124. Keep the view the right shape, about the same centre.
 extern "C" void g_5823c(CPU*);
 static uint32_t mission(){return R32(0x103b1c);}
-static int liveTicks=0;       // counts down in cam_live(); refilled whenever the battlefield is running
-OVERRIDE(5823c){uint32_t v=A0+108;int w,h;liveTicks=8;
+static uint64_t lastField=0;   // when the battlefield was last drawn
+// is the battlefield what the player sees and controls? (menus and "are you sure?" boxes are screens stacked on top of it)
+static bool onTop(){return R32(0xff3f8+0x24)==mission()+4;}
+static bool live(){return mission()&&now_ns()-lastField<500000000ull&&onTop();}
+OVERRIDE(5823c){uint32_t v=A0+108;int w,h;lastField=now_ns();
   if(g_zoom!=g_zoom_want){g_zoom+=(g_zoom_want-g_zoom)*.3f;if(fabsf(g_zoom-g_zoom_want)<.004f)g_zoom=g_zoom_want;}
-  // PC: let the camera go a little past the map's edge where the corner panels would otherwise cover it for good
+  // PC: let the camera go a little past the map's edges, so that things in the corners are easy to click and not stuck under a panel
   static uint32_t lv=0;static int lim[4],pad[4];bool land=landscape(c);{bool ours=lv==v;for(int i=0;i<4&&ours;i++)ours=S32(v+16+4*i)==pad[i];if(!ours)for(int i=0;i<4;i++)lim[i]=S32(v+16+4*i);lv=v;}
-  fieldSize(c,w,h,false);{int ps=g_pc?panelSize():0;float m=std::min((lim[2]-lim[0])/(float)(w-(land?ps:0)),(lim[3]-lim[1])/(float)(h-(land?0:2*ps)));if(g_zoom>1&&m>0&&g_zoom>m)g_zoom=std::max(1.f,m); // never past the edges of the map
-    int q=(int)ceilf(ps*g_zoom);for(int i=0;i<4;i++)pad[i]=lim[i];if(land)pad[0]-=q;else{pad[1]-=q;pad[3]+=q;}for(int i=0;i<4;i++)W32(v+16+4*i,pad[i]);}
+  fieldSize(c,w,h,false);{int ps=g_pc?panelSize():0;float mx=g_pc?ps+16.f:0,my=g_pc?(land?64.f:ps+16.f):0;float m=std::min((lim[2]-lim[0])/(w-mx),(lim[3]-lim[1])/(h-my/2));if(g_zoom>1&&m>0&&g_zoom>m)g_zoom=std::max(1.f,m); // never past the edges of the map
+    int qx=(int)ceilf(mx*g_zoom),qy=(int)ceilf(my*g_zoom);pad[0]=lim[0]-qx;pad[1]=lim[1]-qy;pad[2]=lim[2]+qx;pad[3]=lim[3]+qy;for(int i=0;i<4;i++)W32(v+16+4*i,pad[i]);}
   fieldSize(c,w,h);int r[8];for(int i=0;i<8;i++)r[i]=S32(v+4*i);
   if(r[2]>r[0]&&r[6]>r[4]&&(r[2]-r[0]!=w||r[3]-r[1]!=h)){for(int k=0;k<2;k++){int n=k?h:w,a=(r[k]+r[2+k]-n)/2;if(a+n>r[6+k])a=r[6+k]-n;if(a<r[4+k])a=r[4+k];if(n>r[6+k]-r[4+k])a=r[4+k]-(n-(r[6+k]-r[4+k]))/2;W32(v+4*k,a);W32(v+8+4*k,a+n);}}
   g_5823c(c);}
@@ -110,7 +121,7 @@ OVERRIDE(c0890){g_fxscale=1/g_zoom;g_c0890(c);g_fxscale=0;gl_world_end();}
 // touch on the battlefield -> map position
 static void viewCentre(uint32_t v,float&x,float&y){x=(S32(v)+S32(v+8))/2.f;y=(S32(v+4)+S32(v+12))/2.f;}
 extern "C" void g_561fc(CPU*);
-OVERRIDE(561fc){uint32_t ox=A2,oy=A3;int bx=S32(ox),by=S32(oy);g_561fc(c);if(g_zoom==1||!mission()||(S32(ox)==bx&&S32(oy)==by))return;
+OVERRIDE(561fc){uint32_t ox=A2,oy=A3;int bx=S32(ox),by=S32(oy);g_561fc(c);if(g_verbose&&mission()&&(S32(ox)!=bx||S32(oy)!=by)){uint32_t v=mission()+160;logf_("click raw %d,%d view %d,%d,%d,%d zoom %.3f lw %d lh %d",S32(ox),S32(oy),S32(v),S32(v+4),S32(v+8),S32(v+12),g_zoom,g_lw,g_lh);}if(g_zoom==1||!mission()||(S32(ox)==bx&&S32(oy)==by))return;
   float x,y;viewCentre(mission()+160,x,y);W32(ox,(uint32_t)lrintf(x+(S32(ox)-x)*g_zoom));W32(oy,(uint32_t)lrintf(y+(S32(oy)-y)*g_zoom));}
 // speech bubble: the game gives its place measured from the top left of the visible map. Shrink with the zoom, and in
 // landscape add the same correction the panel's other contents get (see bcf4c).
@@ -118,18 +129,17 @@ extern "C" void g_bf650(CPU*);
 OVERRIDE(bf650){float x=(float)(int32_t)A1,y=(float)(int32_t)A2;x/=g_zoom;y/=g_zoom;if(landscape(c)){int t=(g_lw-(g_lh-hud()))/2;x+=t;y-=t;}
   if(g_verbose&&R8(A0+4)&&!R8(A0+5)){static int n=0;if(n++%15==0)logf_("bubble %d,%d -> %.0f,%.0f",(int)A1,(int)A2,x,y);}A1=(uint32_t)lrintf(x);A2=(uint32_t)lrintf(y);g_bf650(c);}
 // ---- PC camera and command keys
-static bool cam_live(CPU*c){if(!mission()||liveTicks<=0)return false;liveTicks--;return true;}
 static uint32_t speech(){uint32_t m=mission();return m?R32(m+60672+192+0x2e1c):0;} // line of dialogue on screen now
 static bool talking(CPU*){return speech()!=0;}
 bool paused(){uint32_t m=mission();return m&&R8(m+0x5d1c)!=0;}
-bool cam_ready(CPU*c){return cam_live(c)&&!talking(c)&&!(g_pc&&paused());} // not behind a conversation
+bool cam_ready(CPU*c){return live()&&!talking(c)&&!(g_pc&&paused());} // not behind a conversation
 // move by dx,dy screen units (the battlefield's own scale is applied here)
-void cam_move(CPU*c,float dx,float dy){static float rx=0,ry=0;uint32_t m=mission();if(!m||liveTicks<=0||speech())return;float x=dx*g_zoom+rx,y=dy*g_zoom+ry;int ix=(int)x,iy=(int)y;rx=x-ix;ry=y-iy;if(!ix&&!iy)return;
+void cam_move(CPU*c,float dx,float dy){static float rx=0,ry=0;uint32_t m=mission();if(!m||!live()||speech())return;float x=dx*g_zoom+rx,y=dy*g_zoom+ry;int ix=(int)x,iy=(int)y;rx=x-ix;ry=y-iy;if(!ix&&!iy)return;
   uint32_t v=m+160;int w=S32(v+8)-S32(v),h=S32(v+12)-S32(v+4);call(c,0x58380,{m+52,(uint32_t)(S32(v)+w/2+ix),(uint32_t)(S32(v+4)+h/2+iy)});}
 // the tutorial's framed picture is smaller than a wide battlefield, but a tap anywhere should still continue
-void dialog_touch(float&x,float&y){uint32_t l=speech();if(!l||y<hud()||R32(l+12)!=2)return;float cx=g_lw/2.f,cy=(hud()+g_lh)/2.f;if(g_pc&&landscape_)cy+=panelSize()/2.f;x=std::min(std::max(x,cx-150),cx+150);y=std::min(std::max(y,cy-150),cy+150);}
+void dialog_touch(float&x,float&y){uint32_t l=speech();if(!l||y<hud()||R32(l+12)!=2)return;float cx=g_lw/2.f,cy=(hud()+g_lh)/2.f;if(g_pc&&landscape_)cy=std::min(cy,g_lh-panelSize()-160.f);x=std::min(std::max(x,cx-150),cx+150);y=std::min(std::max(y,cy-150),cy+150);}
 // buttons of the panel that is open now: "Action", "Defend", "ClearAll"
-static uint32_t command(const char*name,uint32_t&state,uint32_t&ui){uint32_t m=mission();if(!m||liveTicks<=0)return 0;state=R32(m+0x12a68);if(!state)return 0;uint32_t vt=R32(state);if(vt<0xf7000||vt>0xfc000||R32(vt+8)!=0x57778)return 0;
+static uint32_t command(const char*name,uint32_t&state,uint32_t&ui){uint32_t m=mission();if(!m||!live())return 0;state=R32(m+0x12a68);if(!state)return 0;uint32_t vt=R32(state);if(vt<0xf7000||vt>0xfc000||R32(vt+8)!=0x57778)return 0;
   ui=R32(state+0x30);uint32_t head=R32(ui+0x2d70);for(uint32_t n=R32(head);n!=head;n=R32(n)){uint32_t e=R32(n+0x88);if(R32(n+0x8c)==1&&e&&R32(e+0x28)&&!strcmp(gs(R32(e+0x28)),name))return R8(e+0x24)?0:e;}return 0;} // +0x24: hidden, e.g. not introduced yet in this mission
 bool cmd_available(CPU*c,const char*name){uint32_t s,u;return command(name,s,u)&&!talking(c);}
 bool cmd_press(CPU*c,const char*name){uint32_t s,u,e=command(name,s,u);if(!e||talking(c))return false;call(c,0x57778,{s,u,e});return true;}
@@ -137,27 +147,35 @@ bool cmd_press(CPU*c,const char*name){uint32_t s,u,e=command(name,s,u);if(!e||ta
 // each through an extra projection that shrinks it into its corner; the mouse goes the opposite way in panel_touch().
 extern "C" void g_71b6c(CPU*);extern "C" void g_71c1c(CPU*);extern "C" void g_596a4(CPU*);extern "C" void g_59aa8(CPU*);
 void gl_panel(bool on,float nx,float ny,float tx,float ty,float s,bool clip=true);
-struct Place{float nx,ny,w,h,x,y,s;};
-static Place place(int which){uint32_t p=mission()+(which==0?0x2f0c:which==1?0x5d30:0x108);Place r;r.nx=(float)S32(p+16);r.ny=(float)S32(p+20);r.w=S32(p+24)-r.nx;r.h=S32(p+28)-r.ny;r.s=g_panel;r.x=r.y=0;
+struct Place{float nx,ny,w,h,x,y,s,cut;};                                                       // cut: how much of the height is shown (screen units)
+void gl_crop(int x,int y,int w,int h);void gl_crop_end();
+// the unit panel ends right below what it shows: the unit counts, a description, or a description with prices
+static float unitHeight(){uint32_t ui=mission()+0x2f0c+36,head=R32(ui+0x2d70);bool counts=false,price=false;int k=0;for(uint32_t n=R32(head);n&&n!=head&&k<80;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e||R8(e+0x24)||!R32(e+0x28))continue;const char*s=gs(R32(e+0x28));if(!strcmp(s,"STATIC_SOLDIERS"))counts=true;else if(!strcmp(s,"SCRAP_COST_FIELD"))price=true;}
+  return price?167.f:counts?129.f:143.f;}
+static const float TOP=9; // empty rows above the panel's own frame
+static Place place(int which){uint32_t p=mission()+(which==0?0x2f0c:which==1?0x5d30:0x108);Place r;r.nx=(float)S32(p+16);r.ny=(float)S32(p+20);r.w=S32(p+24)-r.nx;r.h=S32(p+28)-r.ny;r.s=g_panel;r.x=r.y=0;r.cut=0;
   if(which==2){r.s=landscape_&&g_lh>=560?1.25f:1.f;r.x=(g_lw-r.w*r.s)/2;r.y=(g_lh-r.h*r.s)/2;}                            // pause: middle
-  else if(landscape_){if(which==0)r.x=g_lw-r.w*r.s;}                                              // held sideways: "x = g_lw" is the top edge, "y = 0" the left
-  else if(which==1)r.y=g_lh-r.h*r.s;
+  else if(landscape_){if(which==0){r.x=g_lw-r.w*r.s+TOP*r.s;r.y=g_lh-r.h*r.s;}}                                              // held sideways: "x = g_lw" is the top edge, "y = 0" the left
+  else if(which==0)r.x=g_lw-r.w*r.s;else r.y=g_lh-r.h*r.s;
+  if(which==0)r.cut=unitHeight()*r.s;
   return r;}
 static bool listed(uint32_t p){uint32_t m=mission();for(uint32_t q=R32(m+0x124e0);q!=R32(m+0x124e4);q+=4)if(R32(q)==p)return true;return false;}
 OVERRIDE(71b6c){uint32_t m=mission(),dt=A1;if(!g_pc||!m||c->r[14]!=0x92214||!listed(A0)){g_71b6c(c);return;}
   uint32_t a=R32(m+0x124e0),b=R32(m+0x124e4);if(A0!=R32(a))return;landscape(c);CPU sv=*c;uint32_t hp[3]={m+0x2f0c,m+0x5d30,m+0x108};
   auto isField=[&](uint32_t p){return R32(R32(p)+0x28)==0x71f00;};
   Place pm=place(2);float os=1,ox=g_lw/2.f,oy=0,nx=ox,ny=0;  // objectives while paused: beside the menu (below it in an upright window)
-  if(paused()){if(landscape_){int ml=panelSize();ny=(float)(ml+(g_lh-ml-320)/2);oy=pm.y+pm.h*pm.s+8;os=std::min(1.f,(g_lh-4-oy)/320.f);}else{ox=nx;int mt=panelSize();ny=mt+(g_lh-2*mt-320)/2+54.f;oy=pm.y+pm.h*pm.s+8;os=std::min(1.f,(g_lh-4-oy)/208.f);nx=ox;}}
+  if(paused()){if(landscape_){ny=(float)std::min((g_lh-320)/2,g_lh-320-panelSize());ox-=22; /* below the unit panel */oy=pm.y+pm.h*pm.s+8;os=std::min(1.f,(g_lh-4-oy)/320.f);}else{ox=nx;int mt=panelSize();ny=mt+(g_lh-2*mt-320)/2+54.f;oy=pm.y+pm.h*pm.s+8;os=std::min(1.f,(g_lh-4-oy)/208.f);nx=ox;}}
   for(int pass=0;pass<2;pass++)for(uint32_t q=a;q!=b;q+=4){uint32_t p=R32(q);if(p==hp[0]||p==hp[1]||p==hp[2]||isField(p)!=(pass==0))continue;bool obj=p==m+48640+124&&paused();if(obj)gl_panel(true,nx,ny,ox,oy,os,false);A0=p;A1=dt;c->r[14]=0x92214;g_71b6c(c);*c=sv;if(obj)gl_panel(false,0,0,0,0,1);}
-  for(int i=0;i<3;i++){if(i==2&&!paused())break;if(i==1&&!landscape_&&paused())continue;uint32_t p=hp[i];Place r=place(i);gl_panel(true,r.nx,r.ny,r.x,r.y,r.s);uint32_t vis=R8(p+8);W8(p+8,1);A0=p;A1=dt;c->r[14]=0x92214;g_71b6c(c);W8(p+8,vis);*c=sv;gl_panel(false,0,0,0,0,1);}}
+  for(int i=0;i<3;i++){if(i==2&&!paused())break;if(i==1&&!landscape_&&paused())continue;uint32_t p=hp[i];Place r=place(i);gl_panel(true,r.nx,r.ny,r.x,r.y,r.s);int cx=0,cy=0,cw=0,ch=0,q=(int)lrintf(r.cut);if(i==0){if(landscape_){cx=g_lw-q;cy=(int)r.y;cw=q;ch=g_lh-cy;}else{cx=(int)r.x;cy=0;cw=g_lw-cx;ch=q;}gl_crop(cx,cy,cw,ch);}uint32_t vis=R8(p+8);W8(p+8,1);A0=p;A1=dt;c->r[14]=0x92214;g_71b6c(c);W8(p+8,vis);*c=sv;gl_panel(false,0,0,0,0,1);
+    if(i==0){gl_crop_end();for(int k=0;k<3;k++){static const uint32_t edge[3]={0x0c1a24,0x7f9fae,0x2b4a5e};if(landscape_)gl_fill(cx+k,cy+1,1,ch-1,edge[k]);else gl_fill(cx+1,cy+ch-1-k,cw-1,1,edge[k]);}}}} // a frame edge along the cut
 OVERRIDE(71c1c){if(g_pc)return;g_71c1c(c);}                 // opening the pause panel no longer slides the others along
 extern "C" void g_75cb4(CPU*);OVERRIDE(75cb4){if(g_pc)return;g_75cb4(c);}  // same, the map's own contents
 OVERRIDE(596a4){if(g_pc)A1=0;g_596a4(c);}                   // no "slide to pause" row
 OVERRIDE(59aa8){if(!g_pc){g_59aa8(c);return;}uint32_t p=A0,e=A1;uint32_t hit=call(c,0x71bd4,{p,e});int x=S32(e+4),y=S32(e+8);RET(hit||(x>=S32(p+16)&&x<S32(p+24)&&y>=S32(p+20)&&y<S32(p+28)));} // and no swipe
 // a finger or the mouse went down/moved/up at x,y: which panel is it on? false = swallow it
-bool panel_touch(int phase,float&x,float&y){static int on=-1;static bool drop=false;if(!g_pc||!mission()||liveTicks<=0){if(phase==0){on=-1;drop=false;}return !drop;}
-  if(phase==0){on=-1;drop=false;for(int i=2;i>=0&&on<0;i--){if(i==2&&!paused())continue;Place r=place(i);if(x>=r.x&&y>=r.y&&x<r.x+r.w*r.s&&y<r.y+r.h*r.s)on=i;}if(paused()&&on!=2)drop=true;}
+bool panel_touch(int phase,float&x,float&y){static int on=-1;static bool drop=false;if(!g_pc||!live()){if(phase==0){on=-1;drop=false;}return !drop;}
+  if(phase==0){on=-1;drop=false;for(int i=2;i>=0&&on<0;i--){if(i==2&&!paused())continue;Place r=place(i);bool in=x>=r.x&&y>=r.y&&x<r.x+r.w*r.s&&y<r.y+r.h*r.s;if(i==0&&in)in=landscape_?x>=g_lw-r.cut:y<r.cut;if(in)on=i;}if(paused()&&on!=2)drop=true;if(g_verbose)logf_("panel %d drop %d",on,drop);}
   if(drop)return false;if(on>=0){Place r=place(on);x=r.nx+(x-r.x)/r.s;y=r.ny+(y-r.y)/r.s;}return true;}
 // Escape: move the pause slider to its other end, as a finished swipe would
-bool pause_key(CPU*c){uint32_t m=mission();if(!m||liveTicks<=0||(!paused()&&R8(m+0x2f15)) /* the game locks the swipe while this is set */)return false;uint32_t s=m+0x5d18,e=R32(s+8)==R32(s+12)?R32(s+16):R32(s+12);W32(s+8,e);call(c,0xbbbb4,{s});if(g_verbose)logf_("pause %d",(int)paused());return true;}
+bool pause_key(CPU*c){uint32_t m=mission();if(!m||!live()||(!paused()&&R8(m+0x2f15)) /* the game locks the swipe while this is set */)return false;uint32_t s=m+0x5d18,e=R32(s+8)==R32(s+12)?R32(s+16):R32(s+12);W32(s+8,e);call(c,0xbbbb4,{s});if(g_verbose)logf_("pause %d",(int)paused());return true;}
+void dbg_info(){uint32_t m=mission(),ui=m+0x2f0c+36;logf_("mission %x",m);{int k=0;for(uint32_t n=R32(0xff3f8+0x24);n&&n!=0xff3f8+0x20&&k<9;n=R32(n+4),k++)logf_(" screen %x vt %x",n-4,R32(n-4));}uint32_t head=R32(ui+0x2d70);int k=0;for(uint32_t n=R32(head);n&&n!=head&&k<60;n=R32(n),k++){uint32_t e=R32(n+0x88);if(e&&!R8(e+0x24))logf_("  vis %s",gs(R32(e+0x28)));}}

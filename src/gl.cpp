@@ -151,3 +151,6 @@ void gl_fit(int ww,int wh,int ori,float&x,float&y,float&s){Box r=box(ww,wh,ori);
 // window point -> game point (320x480 buffer space)
 void gl_map(int ww,int wh,int ori,float px,float py,float&ox,float&oy){Box r=box(ww,wh,ori);F u=std::min(std::max((px-r.x)/r.w,0.f),1.f),v=std::min(std::max((py-r.y)/r.h,0.f),1.f),x,y;turn(ori,u,v,x,y);ox=std::min(x*DW,(F)DW-1);oy=std::min(y*DH,(F)DH-1);}
 void gl_scale(float s){pScalef(s,s,1);}
+static I crO[4];static bool crOn=false;
+void gl_crop(int x,int y,int w,int h){crOn=pIsEnabled(0xC11);pGetIntegerv(0xC10,crO);I r[4];pxrect(x,DH-y-h,w,h,r);pEnable(0xC11);pScissor(r[0],r[1],r[2],r[3]);}
+void gl_crop_end(){pScissor(crO[0],crO[1],crO[2],crO[3]);if(!crOn)pDisable(0xC11);}
