@@ -4726,6 +4726,7 @@ void h___cxa_pure_virtual(CPU*);
 void h__objc_empty_cache(CPU*);
 void h__objc_empty_vtable(CPU*);
 int k_b2cc(CPU*);
+int k_20d7c(CPU*);
 int k_20f48(CPU*);
 int k_212fc(CPU*);
 int k_21374(CPU*);

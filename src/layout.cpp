@@ -51,7 +51,7 @@ OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up
       else if(w->name=="Objectives"||w->name=="NOTIFY"){if(whole){x1=y1=0;x2=fw;y2=fh;if(g_pc){x1=-2*fw;y1=-2*fh;x2+=2*fw;y2+=2*fh;}} /* PC: still covers the screen when the list is moved aside for the pause menu */
         else{x1+=midx;x2+=midx;y1+=mt+ey/2;y2+=mt+ey/2;}} // a list on a dimmed background
       else{int mx=w->name!="MissionMap"&&w->name.compare(0,6,"DIALOG")?ex:cx>213?ex:cx>107?midx:0,my=cy>213?ey:cy>107?ey/2:0;if(mx!=midx||!g_pc)mx+=ml;my+=mt;if(g_pc&&!up&&!outside&&!whole){int ps=panelSize();if(cx>213&&y1<ps&&w->name=="MissionMap")my+=ps-24;                      // the X goes below the unit panel
-        if(cx<=107&&y2+my>fh-ps+14)mx+=ps;}                       // and nothing under the map
+        if(cx<=107&&x1+mx<ps&&y2+my>fh-ps+14)mx+=ps;}                       // and nothing under the map
       x1+=mx;x2+=mx;y1+=my;y2+=my;}
       if(!up){int t=(g_lw-(g_lh-hud()))/2;x1+=t;x2+=t;y1-=t;y2-=t;}}         // turned about the centre of a non-square panel
     W32(o,x1);W32(o+4,y1);W32(o+8,x2);W32(o+12,y2);return;}

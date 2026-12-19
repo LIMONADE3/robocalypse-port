@@ -55,6 +55,9 @@ Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged
 * Every map is built from a random seed out of one of the 18 originals, with four times the area. Left and right are exact mirror
   images; top and bottom match closely (objects cannot be drawn upside down). "Shuffle" makes another one.
 * The unit limit starts as in the original and rises by 6 with every captured flag. There is no maximum.
+* Every starting base has the same 3 to 5 building pads and the same 3 or 4 scrap heaps, and never a battery. The first neutral flag on
+  the way out of each base always has one. Whoever holds the flag is paid its batteries automatically.
+* One hero at a time; a second one once your flags allow 20 units.
 * The last headquarters standing wins, on every map (some originals can also be won by holding control points).
 * Whoever leaves is replaced by the computer. The host's device passes everybody's orders on: if the host only leaves the
   battlefield the match goes on, if the host closes the game every remaining player carries on alone against computers.

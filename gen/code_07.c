@@ -5727,7 +5727,8 @@ r[1]=r[0]+r[1];
 r[0]=R8(r[1]+0x114u);
 return;
 }
-void f_49188(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_49188(CPU*);
+void g_49188(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[1]=R8(r[0]+0x115u);
 r[2]=R8(r[0]+0x114u);
 r[3]=R8(r[0]+0x116u);
@@ -5765,6 +5766,7 @@ if((N!=V)){r[0]=0x0u;}
 if((N==V)){r[0]=0x1u;}
 return;
 }
+void f_49188(CPU*c){o_49188(c);}
 void f_49218(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[1]=r[0]+r[1];
 W8(r[1]+0x114u,r[2]);

@@ -56,7 +56,11 @@ class Bad(Exception):pass
 def ror(v,n): n&=31;return ((v>>n)|(v<<(32-n)))&0xffffffff if n else v
 def tr(a,ctx):
     """returns (C text, ends_block, [successor labels], condition)"""
-    w=W(a-segs_text_delta);cond=w>>28;succ=[];end=False
+    w=W(a-segs_text_delta)
+    if a in PATCHES:
+        if w!=PATCHES[a][0]: sys.exit('PATCH %x: found %x'%(a,w))
+        w=PATCHES[a][1];PATCHED.add(a)
+    cond=w>>28;succ=[];end=False
     R=lambda n:'0x%xu'%(a+8) if n==15 else 'r[%d]'%n
     b=lambda h,l:(w>>l)&((1<<(h-l+1))-1)
     rn,rdn,rs,rm=b(19,16),b(15,12),b(11,8),b(3,0)
@@ -314,12 +318,7 @@ for (n,g),v in S.items():
 traps={}
 # PATCH(addr,old,new) in src: replace one instruction word before translating
 PATCHES={int(a,16):(int(o,16),int(n,16)) for x in glob.glob(srcdir+'/*.cpp') for a,o,n in re.findall(r'\bPATCH\(([0-9a-f]+),([0-9a-f]+),([0-9a-f]+)\)',open(x,encoding='utf8').read())}
-_rd=rd
-def rd(a):
-    if a in PATCHES:
-        if _rd(a)!=PATCHES[a][0]: sys.exit('PATCH %x: found %x'%(a,_rd(a)))
-        return PATCHES[a][1]
-    return _rd(a)
+PATCHED=set()
 # HOOK(addr,target) in src: call k_addr() before that instruction, continue at target if it returns non-zero
 HOOKS={int(a,16):int(b,16) for x in glob.glob(srcdir+'/*.cpp') for a,b in re.findall(r'\bHOOK\(([0-9a-f]+),([0-9a-f]+)\)',open(x,encoding='utf8').read())}
 def build(f):
@@ -394,3 +393,4 @@ if '-v' in sys.argv:
     for a,e in sorted(traps.items()): print(hex(a),e)
     print(' '.join(miss))
 print('fix sample',[(hex(a),hex(b),k) for a,b,k in fix[-3:]])
+if PATCHED!=set(PATCHES): sys.exit('PATCH not applied: '+' '.join('%x'%a for a in set(PATCHES)-PATCHED))

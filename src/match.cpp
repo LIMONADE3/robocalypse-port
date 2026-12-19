@@ -24,7 +24,7 @@ static void nonblock(SOCKET s){fcntl(s,F_SETFL,fcntl(s,F_GETFL)|O_NONBLOCK);}
 #endif
 extern std::vector<std::string> g_peers;extern std::string g_bind;extern uint8_t g_mac[6];
 namespace match{
-static const uint16_t PORT=28473;static const uint32_t MAGIC=0x324e4252;            // "RBN2": change when devices would no longer agree
+static const uint16_t PORT=28473;static const uint32_t MAGIC=0x334e4252;            // "RBN3": change when devices would no longer agree
 static const uint64_t MS=1000000ull,TURNNS=132812500ull;static const size_t MAXORDERS=30,AHEAD=23; // a turn is 4 steps of 136/4096 s
 enum{WHO=1,HERE,JOIN,FULL,LOBBY,COLOR,BYE,TURNS,STATUS};
 struct Out{std::vector<uint8_t> b;Out(int t){u32(MAGIC);u8(t);}void u8(uint32_t v){b.push_back((uint8_t)v);}void u32(uint32_t v){for(int i=0;i<4;i++)u8(v>>(8*i));}void str(const char*s,size_t n){for(size_t i=0;i<n;i++)u8(*s?(uint8_t)*s++:0);}void raw(const uint8_t*p,size_t n){b.insert(b.end(),p,p+n);}};
@@ -61,7 +61,11 @@ static void setslot(int i,int kind,const char*name,int col){L.s[i].color=freecol
 static void dirty(){for(auto&p:peers)p.sent=0;}
 static void newid(){me=0;for(int i=0;i<4;i++)me=me<<8|g_mac[i+2];me^=(uint32_t)(ns()>>10)*2654435761u;}
 static void endmatch(){run=local=live=flag=clock_=false;solo=false;turns.clear();pending.clear();mineOut.clear();now_=&none;myHash.clear();stallSince=0;desync=false;}
-void host(){leave();newid();note.clear();R=HOST;L=Lobby();L.map=1;L.seed=me%999983+1;setslot(0,1,myname(),0);L.mine=0;if(!opens(PORT)){opens(0);note="Another program uses the network port, others cannot join";}}
+void host(){leave();newid();note.clear();R=HOST;L=Lobby();L.map=1;L.seed=me%999983+1;
+#ifdef ROBO_TEST
+  if(getenv("ROBO_SEED"))L.seed=(uint32_t)atoi(getenv("ROBO_SEED"));
+#endif
+ setslot(0,1,myname(),0);L.mine=0;if(!opens(PORT)){opens(0);note="Another program uses the network port, others cannot join";}}
 void search(){leave();newid();R=NONE;F.clear();opens(0);sentAt=0;}
 void join(const Found&f){hip=f.ip;hport=f.port;R=CLIENT;in_=false;joinAt=heard=ns();sentAt=0;colorSeq=colorAck=0;lastMatch=0;L=Lobby();}
 void leave(){if(open_){Out o(BYE);o.u32(me);for(int k=0;k<3;k++){if(R==CLIENT)send(hip,hport,o);if(R==HOST)for(auto&p:peers)send(p.ip,p.port,o);}}shut();R=NONE;in_=false;peers.clear();F.clear();endmatch();}
