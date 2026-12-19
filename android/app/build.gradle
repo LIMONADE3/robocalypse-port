@@ -13,7 +13,8 @@ android {
         externalNativeBuild { cmake { arguments "-DANDROID_STL=c++_shared" } }
     }
     externalNativeBuild { cmake { path "../../CMakeLists.txt"; version "3.22.1" } }
-    // debug signing, so the APK can be sideloaded directly
+    signingConfigs { debug { storeFile file("../debug.keystore"); storePassword "android"; keyAlias "androiddebugkey"; keyPassword "android" } }
+    // fixed debug signing key, so updates install over each other; so the APK can be sideloaded directly
     buildTypes { release { minifyEnabled false; signingConfig signingConfigs.debug } }
     sourceSets { main { java.srcDirs += "../../SDL/android-project/app/src/main/java" } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
