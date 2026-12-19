@@ -47,6 +47,22 @@ The game is laid out for the real screen, without stretching: wider or taller sc
 panels stay on the edge, and menus stay centred over a full-screen background. See `src/layout.cpp`. Beyond about 2.8:1
 there are side borders. Players with different screens can play each other.
 
+## Multiplayer: New and Classic
+Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged. **New** has its own lobby:
+
+* 2 to 8 players, people and computers in any mix. Colors: green, red, yellow, blue, orange, brown, teal, purple. Tap the
+  color next to your name to change it; a color somebody has cannot be taken.
+* Every map is built from a random seed out of one of the 18 originals, with four times the area. Left and right are exact mirror
+  images; top and bottom match closely (objects cannot be drawn upside down). "Shuffle" makes another one.
+* The unit limit starts as in the original and rises by 6 with every captured flag. There is no maximum.
+* The last headquarters standing wins, on every map (some originals can also be won by holding control points).
+* Whoever leaves is replaced by the computer. The host's device passes everybody's orders on: if the host only leaves the
+  battlefield the match goes on, if the host closes the game every remaining player carries on alone against computers.
+* With other people in the match, the pause menu does not stop the battle.
+* Everyone needs the same version of this port. The New lobby uses UDP port 28473 on the host.
+
+Code: `src/mapgen.cpp` maps, `src/newmode.cpp` rules inside the game, `src/match.cpp` network, `src/lobby.cpp` screens.
+
 ## Crossplay
 * Same Wi-Fi: Multiplayer -> Local -> one player taps Create, the others tap Join. Allow the game through
   the Windows firewall.
@@ -58,6 +74,8 @@ there are side borders. Players with different screens can play each other.
 * Cutscene videos are skipped.
 * The in-game resource updater (FTP) is disabled.
 * C++ exceptions inside the game are treated as fatal (none seen in testing).
+
+The source can replace game functions (`OVERRIDE`), run code in the middle of one (`HOOK`) and change single instructions (`PATCH`); see `src/rt.h`.
 
 ## Regenerate gen/
 `python3 tools/recomp.py <Payload/Robocalypse.app/Robocalypse> src gen`
