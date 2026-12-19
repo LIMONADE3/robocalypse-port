@@ -73,7 +73,11 @@ H(h_glIsEnabled){RET(pIsEnabled(A0));} static F wC[16];H(h_glLoadIdentity){(void
 static void ortho(F a,F b,F d,F e,F f,F g){if(ES)pOrthoF(a,b,d,e,f,g);else pOrthoD(a,b,d,e,f,g);}
 H(h_glOrthof){ortho(u2f(A0),u2f(A1),u2f(A2),u2f(A3),u2f(arg(c,4)),u2f(arg(c,5)));} H(h_glOrthox){ortho(FX(A0),FX(A1),FX(A2),FX(A3),FX(arg(c,4)),FX(arg(c,5)));}
 H(h_glPixelStorei){pPixelStorei(A0,A1);} H(h_glPopMatrix){(void)c;pPopMatrix();} H(h_glPushMatrix){(void)c;pPushMatrix();} extern float g_fxscale;H(h_glRotatef){pRotatef(u2f(A0),u2f(A1),u2f(A2),u2f(A3));if(g_fxscale)pScalef(g_fxscale,g_fxscale,1);} H(h_glTranslatef){pTranslatef(u2f(A0),u2f(A1),u2f(A2));}
-H(h_glScissor){scL[0]=A0;scL[1]=A1;scL[2]=A2;scL[3]=A3;I r[4];pxrect(A0,A1,A2,A3,r);if(r[2]<0)r[2]=0;if(r[3]<0)r[3]=0;pScissor(r[0],r[1],r[2],r[3]);} H(h_glViewport){vpL[0]=A0;vpL[1]=A1;vpL[2]=A2;vpL[3]=A3;I r[4];pxrect(A0,A1,A2,A3,r);pViewport(r[0],r[1],r[2],r[3]);}
+// a panel drawn somewhere else and at another size: x,y (game units, y down) -> t + (x,y - n)*s
+static bool pnOn=false,pnClip=true;static F pnN[2],pnT[2],pnS=1;
+void gl_panel(bool on,float nx,float ny,float tx,float ty,float s,bool clip){pnClip=clip;I mm;pGetIntegerv(0xBA0,&mm);pMatrixMode(0x1701);pnOn=on;if(on){pnN[0]=nx;pnN[1]=ny;pnT[0]=tx;pnT[1]=ty;pnS=s;pPushMatrix();F p[16];pGetFloatv(0xBA7,p);F ox=s-1+2*(tx-nx*s)/DW,oy=1-s-2*(ty-ny*s)/DH;for(int k=0;k<4;k++){p[4*k]=s*p[4*k]+ox*p[4*k+3];p[4*k+1]=s*p[4*k+1]+oy*p[4*k+3];}pLoadMatrixf(p);}else pPopMatrix();pMatrixMode(mm);}
+H(h_glScissor){scL[0]=A0;scL[1]=A1;scL[2]=A2;scL[3]=A3;if(pnOn&&!pnClip){A0=A1=0;A2=DW;A3=DH;}else if(pnOn){F x=(F)(int32_t)A0,h=(F)(int32_t)A3,y=DH-(int32_t)A1-h,w=(F)(int32_t)A2;F X=pnT[0]+(x-pnN[0])*pnS,Y=pnT[1]+(y-pnN[1])*pnS;I x0=(I)floorf(X),y0=(I)floorf(Y),x1=(I)ceilf(X+w*pnS),y1=(I)ceilf(Y+h*pnS);A0=x0;A1=DH-y1;A2=x1-x0;A3=y1-y0;}
+  I r[4];pxrect(A0,A1,A2,A3,r);if(r[2]<0)r[2]=0;if(r[3]<0)r[3]=0;pScissor(r[0],r[1],r[2],r[3]);} H(h_glViewport){vpL[0]=A0;vpL[1]=A1;vpL[2]=A2;vpL[3]=A3;I r[4];pxrect(A0,A1,A2,A3,r);pViewport(r[0],r[1],r[2],r[3]);}
 H(h_glTexEnvi){pTexEnvi(A0,A1,A2);} H(h_glTexEnvx){if(A1==0x8573||A1==0xD1C)pTexEnvf(A0,A1,FX(A2));else pTexEnvi(A0,A1,A2);} H(h_glTexEnvxv){F v[4];for(int i=0;i<4;i++)v[i]=FX(R32(A2+4*i));pTexEnvfv(A0,A1,v);}
 H(h_glTexParameteri){uint32_t v=A2;if(A1==0x2802||A1==0x2803)if(v==0x2900)v=0x812F;pTexParameteri(A0,A1,v);}
 H(h_glTexImage2D){uint32_t p=arg(c,8);pTexImage2D(A0,A1,A2,A3,arg(c,4),0,arg(c,6),arg(c,7),p?G+p:0);}
@@ -130,7 +134,7 @@ void gl_world_begin(int x,int y,int w,int h,float z){if(wOn||!drawFB)return;F uw
   if(pw!=wW||ph!=wH){wW=pw;wH=ph;tex(wTex,pw,ph);pBindRenderbuffer(0x8D41,wRB);pRenderbufferStorage(0x8D41,auxFmt?auxFmt:0x81A5,pw,ph);pBindRenderbuffer(0x8D41,curRB);}
   pGetIntegerv(0xBA2,wVp);wSc=pIsEnabled(0xC11);pBindFramebuffer(0x8D40,wFB);pFramebufferTexture2D(0x8D40,0x8CE0,0xDE1,wTex,0);pFramebufferRenderbuffer(0x8D40,0x8D00,0x8D41,wRB);
   E st=pCheckFramebufferStatus(0x8D40);static bool told=false;if(st!=0x8CD5&&!told){told=true;logf_("zoom buffer status %x",st);}
-  pDisable(0xC11);pViewport(0,0,pw,ph);F cc[4];pGetFloatv(0xC22,cc);pClearColor(0,0,0,1);pClear(0x4100);pClearColor(cc[0],cc[1],cc[2],cc[3]);
+  pDisable(0xC11);pViewport(0,0,pw,ph);F cc[4];pGetFloatv(0xC22,cc);pClearColor(.07f,.11f,.15f,1);pClear(0x4100); /* shows only past the edge of the map */pClearColor(cc[0],cc[1],cc[2],cc[3]);
   // full-screen coordinates -> just the panel
   memset(wC,0,sizeof wC);wC[0]=DW/uw;wC[5]=DH/uh;wC[10]=wC[15]=1;wC[12]=(DW-2*x)/uw-1;wC[13]=1-(DH-2*y)/uh;
   F X0=2.f*x/DW-1,X1=2.f*(x+uw)/DW-1,Y0=1-2.f*y/DH,Y1=1-2.f*(y+uh)/DH;F P[8]={X0,Y0,X1,Y0,X0,Y1,X1,Y1};memcpy(wP,P,sizeof P);

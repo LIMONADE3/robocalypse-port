@@ -21,11 +21,12 @@ PC controls in a mission:
 | W A S D or arrow keys | move the camera |
 | drag with the middle mouse button | move the camera |
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
-| A (quick tap) | Action flag |
-| D (quick tap) | Defend flag |
+| Z | Action (attack) flag, then click where |
+| X | Defend flag, then click where |
 | C | Clear flags |
+| Esc | pause menu, and back |
 
-A and D do both jobs: a quick tap is the command, holding the key moves the camera.
+The unit panel (top left) and the map (bottom left) lie on top of the battlefield; `panels=` in `robocalypse.ini` sets their size.
 Saves are in the `save` folder. Settings are in `robocalypse.ini`.
 
 ## Play on Android (64-bit, Android 5+)
