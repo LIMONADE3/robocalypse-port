@@ -12,7 +12,7 @@
 #include <android/log.h>
 #endif
 extern "C" { alignas(4096) uint8_t G[GMEM_SIZE]; }
-bool g_verbose=false;std::string g_save=".";int g_scale=2;
+bool g_verbose=false;std::string g_save=".";float g_scale=2;int g_lw=320,g_lh=480;
 static Fn*TAB;
 void logf_(const char*f,...){va_list v;va_start(v,f);
 #ifdef __ANDROID__

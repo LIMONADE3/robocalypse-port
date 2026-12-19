@@ -33,15 +33,16 @@ pGetError=(decltype(pGetError))plat_glproc("glGetError");pGetString=(decltype(pG
 if(es)pOrthoF=(decltype(pOrthoF))plat_glproc("glOrthof");else pOrthoD=(decltype(pOrthoD))plat_glproc("glOrtho");
 pGetIntegerv(0x8CA6,&sysFB); /* iOS windows are not framebuffer 0 */
 logf_("GL: %s / %s",pGetString(0x1F01),pGetString(0x1F02));}
-static uint32_t curRB,curFB,drawRB,drawTex,drawFB;static int DW=320,DH=480;
-#define S (curFB==drawFB?g_scale:1)
+static uint32_t curRB,curFB,drawRB,drawTex,drawFB;static int DW=320,DH=480,PW=640,PH=960;static int vpL[4],scL[4];
+#define PX(v) (curFB==drawFB?(I)lrintf((F)(int32_t)(v)*g_scale):(I)(v)) /* game units -> real pixels */
+static void pxrect(uint32_t x,uint32_t y,uint32_t w,uint32_t h,I*o){o[0]=PX(x);o[1]=PX(y);o[2]=PX(x+w)-o[0];o[3]=PX(y+h)-o[1];}
 static void tex(uint32_t t,int w,int h){(void)w;(void)h;I o;pGetIntegerv(0x8069,&o);pBindTexture(0xDE1,t);pTexImage2D(0xDE1,0,0x1908,w,h,0,0x1908,0x1401,0);pTexParameteri(0xDE1,0x2801,0x2601);pTexParameteri(0xDE1,0x2800,0x2601);pTexParameteri(0xDE1,0x2802,0x812F);pTexParameteri(0xDE1,0x2803,0x812F);pBindTexture(0xDE1,(uint32_t)o);}
-void gl_drawable(uint32_t w,uint32_t h){DW=w;DH=h;if(!drawTex)pGenTextures(1,&drawTex);tex(drawTex,w*g_scale,h*g_scale);drawRB=curRB;if(curFB){drawFB=curFB;}}
+static uint32_t auxRB,auxFmt;void gl_drawable(uint32_t w,uint32_t h){DW=w;DH=h;PW=(int)lrintf(w*g_scale);PH=(int)lrintf(h*g_scale);if(!drawTex)pGenTextures(1,&drawTex);tex(drawTex,PW,PH);if(!drawRB)drawRB=curRB;if(!drawFB&&curFB)drawFB=curFB;if(auxRB){pBindRenderbuffer(0x8D41,auxRB);pRenderbufferStorage(0x8D41,auxFmt,PW,PH);pBindRenderbuffer(0x8D41,curRB);}}
 H(h_glBindRenderbufferOES){curRB=A1;pBindRenderbuffer(A0,A1);} H(h_glBindFramebufferOES){curFB=A1;pBindFramebuffer(A0,A1);}
 H(h_glGenFramebuffersOES){pGenFramebuffers(A0,(uint32_t*)(void*)(G+A1));} H(h_glGenRenderbuffersOES){pGenRenderbuffers(A0,(uint32_t*)(void*)(G+A1));}
 H(h_glDeleteFramebuffersOES){pDeleteFramebuffers(A0,(uint32_t*)(void*)(G+A1));} H(h_glDeleteRenderbuffersOES){pDeleteRenderbuffers(A0,(uint32_t*)(void*)(G+A1));}
 H(h_glCheckFramebufferStatusOES){uint32_t s=(uint32_t)pCheckFramebufferStatus(A0);if(s!=0x8CD5)logf_("framebuffer status %x",s);RET(0x8CD5);}
-H(h_glRenderbufferStorageOES){pRenderbufferStorage(A0,A1,A2*(A2==(uint32_t)DW?g_scale:1),A3*(A3==(uint32_t)DH?g_scale:1));}
+H(h_glRenderbufferStorageOES){if(A2==(uint32_t)DW&&A3==(uint32_t)DH){auxRB=curRB;auxFmt=A1;}pRenderbufferStorage(A0,A1,A2==(uint32_t)DW?PW:A2,A3==(uint32_t)DH?PH:A3);}
 H(h_glFramebufferRenderbufferOES){if(A1==0x8CE0&&A3==drawRB&&drawRB){drawFB=curFB;pFramebufferTexture2D(A0,A1,0xDE1,drawTex,0);}else pFramebufferRenderbuffer(A0,A1,A2,A3);}
 H(h_glFramebufferTexture2DOES){pFramebufferTexture2D(A0,A1,A2,A3,(I)arg(c,4));}
 H(h_glGetRenderbufferParameterivOES){W32(A2,A1==0x8D42?DW:A1==0x8D43?DH:0);}
@@ -65,13 +66,13 @@ H(h_glDrawArrays){if(!A2||!va.on)return;prep(A1,A1+A2-1);pDrawArrays(A0,A1,A2);}
 H(h_glDrawElements){if(!A1||!va.on)return;uint32_t lo=~0u,hi=0;for(uint32_t i=0;i<A1;i++){uint32_t x=A2==0x1401?R8(A3+i):R16(A3+2*i);lo=std::min(lo,x);hi=std::max(hi,x);}prep(lo,hi);pDrawElements(A0,A1,A2,G+A3);}
 H(h_glAlphaFuncx){pAlphaFunc(A0,FX(A1));} H(h_glBindTexture){pBindTexture(A0,A1);} H(h_glBlendFunc){pBlendFunc(A0,A1);} H(h_glClear){pClear(A0);} H(h_glClearColor){pClearColor(u2f(A0),u2f(A1),u2f(A2),u2f(A3));} H(h_glColor4x){pColor4f(FX(A0),FX(A1),FX(A2),FX(A3));}
 H(h_glDeleteTextures){pDeleteTextures(A0,(uint32_t*)(void*)(G+A1));} H(h_glGenTextures){pGenTextures(A0,(uint32_t*)(void*)(G+A1));} H(h_glDepthMask){pDepthMask((uint8_t)A0);} H(h_glDisable){pDisable(A0);} H(h_glEnable){pEnable(A0);}
-H(h_glGetError){pGetError();RET(0);} H(h_glGetFloatv){pGetFloatv(A0,(F*)(void*)(G+A1));} H(h_glGetIntegerv){I v[16]={0};pGetIntegerv(A0,v);if(A0==0xBA2||A0==0xC10){for(int i=0;i<4;i++)W32(A1+4*i,v[i]/S);return;}if(A0==0xD33&&v[0]>1024)v[0]=1024;if(A0==0x84E2&&v[0]>2)v[0]=2;int n=A0==0xD3A?2:A0==0xC10?4:1;for(int i=0;i<n;i++)W32(A1+4*i,v[i]);}
+H(h_glGetError){pGetError();RET(0);} H(h_glGetFloatv){pGetFloatv(A0,(F*)(void*)(G+A1));} H(h_glGetIntegerv){I v[16]={0};pGetIntegerv(A0,v);if(A0==0xBA2||A0==0xC10){for(int i=0;i<4;i++)W32(A1+4*i,A0==0xBA2?vpL[i]:scL[i]);return;}if(A0==0xD33&&v[0]>1024)v[0]=1024;if(A0==0x84E2&&v[0]>2)v[0]=2;int n=A0==0xD3A?2:A0==0xC10?4:1;for(int i=0;i<n;i++)W32(A1+4*i,v[i]);}
 H(h_glGetString){static uint32_t x=gstrdup("GL_OES_framebuffer_object GL_IMG_texture_compression_pvrtc GL_OES_rgb8_rgba8 GL_OES_depth24 GL_OES_blend_subtract GL_OES_compressed_paletted_texture GL_EXT_texture_env_combine"),y=gstrdup("OpenGL ES-CM 1.1");RET(A0==0x1F03?x:y);}
 H(h_glIsEnabled){RET(pIsEnabled(A0));} H(h_glLoadIdentity){(void)c;pLoadIdentity();} H(h_glLoadMatrixf){pLoadMatrixf((F*)(void*)(G+A0));} H(h_glLoadMatrixx){F m[16];for(int i=0;i<16;i++)m[i]=FX(R32(A0+4*i));pLoadMatrixf(m);} H(h_glMatrixMode){pMatrixMode(A0);}
 static void ortho(F a,F b,F d,F e,F f,F g){if(ES)pOrthoF(a,b,d,e,f,g);else pOrthoD(a,b,d,e,f,g);}
 H(h_glOrthof){ortho(u2f(A0),u2f(A1),u2f(A2),u2f(A3),u2f(arg(c,4)),u2f(arg(c,5)));} H(h_glOrthox){ortho(FX(A0),FX(A1),FX(A2),FX(A3),FX(arg(c,4)),FX(arg(c,5)));}
 H(h_glPixelStorei){pPixelStorei(A0,A1);} H(h_glPopMatrix){(void)c;pPopMatrix();} H(h_glPushMatrix){(void)c;pPushMatrix();} H(h_glRotatef){pRotatef(u2f(A0),u2f(A1),u2f(A2),u2f(A3));} H(h_glTranslatef){pTranslatef(u2f(A0),u2f(A1),u2f(A2));}
-H(h_glScissor){pScissor((I)A0*S,(I)A1*S,(I)A2*S,(I)A3*S);} H(h_glViewport){pViewport((I)A0*S,(I)A1*S,(I)A2*S,(I)A3*S);}
+H(h_glScissor){scL[0]=A0;scL[1]=A1;scL[2]=A2;scL[3]=A3;I r[4];pxrect(A0,A1,A2,A3,r);if(r[2]<0)r[2]=0;if(r[3]<0)r[3]=0;pScissor(r[0],r[1],r[2],r[3]);} H(h_glViewport){vpL[0]=A0;vpL[1]=A1;vpL[2]=A2;vpL[3]=A3;I r[4];pxrect(A0,A1,A2,A3,r);pViewport(r[0],r[1],r[2],r[3]);}
 H(h_glTexEnvi){pTexEnvi(A0,A1,A2);} H(h_glTexEnvx){if(A1==0x8573||A1==0xD1C)pTexEnvf(A0,A1,FX(A2));else pTexEnvi(A0,A1,A2);} H(h_glTexEnvxv){F v[4];for(int i=0;i<4;i++)v[i]=FX(R32(A2+4*i));pTexEnvfv(A0,A1,v);}
 H(h_glTexParameteri){uint32_t v=A2;if(A1==0x2802||A1==0x2803)if(v==0x2900)v=0x812F;pTexParameteri(A0,A1,v);}
 H(h_glTexImage2D){uint32_t p=arg(c,8);pTexImage2D(A0,A1,A2,A3,arg(c,4),0,arg(c,6),arg(c,7),p?G+p:0);}
@@ -99,10 +100,10 @@ H(h_glCompressedTexImage2D){uint32_t w=A3,h=arg(c,4),n=arg(c,6),p=arg(c,7);std::
 // ---- presentation
 void gl_dump(const char*path,int w,int h){pBindFramebuffer(0x8D40,(uint32_t)sysFB);std::vector<uint8_t> b((size_t)w*h*4);I al;pGetIntegerv(0xD05,&al);pPixelStorei(0xD05,1);pReadPixels(0,0,w,h,0x1908,0x1401,b.data());pPixelStorei(0xD05,al);pBindFramebuffer(0x8D40,curFB);
   FILE*f=fopen(path,"wb");if(!f)return;fprintf(f,"P6\n%d %d\n255\n",w,h);for(int y=h-1;y>=0;y--)for(int x=0;x<w;x++)fwrite(&b[((size_t)y*w+x)*4],1,3,f);fclose(f);}
-void gl_raw(const char*p){int32_t k=sysFB;sysFB=(int32_t)drawFB;gl_dump(p,DW*g_scale,DH*g_scale);sysFB=k;}
+void gl_raw(const char*p){int32_t k=sysFB;sysFB=(int32_t)drawFB;gl_dump(p,PW,PH);sysFB=k;}
 // The game draws into a 320x480 portrait buffer, turned to suit the device. Undo that turn for the window.
 // ori is the game's own value: 3 portrait, 2 upside down, 0 and 1 the two landscapes.
-struct Box{F x,y,w,h;};static Box box(int ww,int wh,int ori){bool side=ori<2;F gw=side?480.f:320.f,gh=side?320.f:480.f,s=std::min(ww/gw,wh/gh);return {(ww-gw*s)/2,(wh-gh*s)/2,gw*s,gh*s};}
+struct Box{F x,y,w,h;};static Box box(int ww,int wh,int ori){bool side=ori<2;F gw=(F)(side?DH:DW),gh=(F)(side?DW:DH),s=std::min(ww/gw,wh/gh);return {(ww-gw*s)/2,(wh-gh*s)/2,gw*s,gh*s};}
 static void turn(int ori,F u,F v,F&x,F&y){switch(ori){case 0:x=v;y=1-u;break;case 1:x=1-v;y=u;break;case 2:x=1-u;y=1-v;break;default:x=u;y=v;}} // window fraction -> buffer fraction, y down
 void gl_quad(int ww,int wh,int ori){Box r=box(ww,wh,ori);
   static const E caps[]={0xBE2,0xB71,0xBC0,0xC11,0xB44,0xB50,0xB60,0xB90};bool on[8];for(int i=0;i<8;i++){on[i]=pIsEnabled(caps[i]);pDisable(caps[i]);}
@@ -119,6 +120,8 @@ void gl_quad(int ww,int wh,int ori){Box r=box(ww,wh,ori);
   pMatrixMode(0x1702);pPopMatrix();pMatrixMode(0x1701);pPopMatrix();pMatrixMode(0x1700);pPopMatrix();pMatrixMode(mm);pTexEnvi(0x2300,0x2200,env);
   for(int i=0;i<2;i++){pActiveTexture(0x84C0+i);pBindTexture(0xDE1,tx[i]);if(t2[i])pEnable(0xDE1);else pDisable(0xDE1);}pActiveTexture(at);
   for(int i=0;i<8;i++)if(on[i])pEnable(caps[i]);pColor4f(col[0],col[1],col[2],col[3]);pClearColor(cc[0],cc[1],cc[2],cc[3]);pViewport(vp[0],vp[1],vp[2],vp[3]);}
+void gl_fill(int x,int y,int w,int h,uint32_t rgb){F cc[4];pGetFloatv(0xC22,cc);I r[4],o[4];pGetIntegerv(0xC10,o);bool on=pIsEnabled(0xC11);pxrect(x,DH-y-h,w,h,r);pEnable(0xC11);pScissor(r[0],r[1],r[2],r[3]);pClearColor((rgb>>16&255)/255.f,(rgb>>8&255)/255.f,(rgb&255)/255.f,1);pClear(0x4000);pClearColor(cc[0],cc[1],cc[2],cc[3]);pScissor(o[0],o[1],o[2],o[3]);if(!on)pDisable(0xC11);}
+void gl_projection(){CPU t;memset(&t,0,sizeof t);CPU*c=&t;A2=DW;A3=DH;h_glViewport(c);pMatrixMode(0x1701);pLoadIdentity();ortho(0,(F)DW,(F)DH,0,-32768.f,32768.f);pMatrixMode(0x1700);}
 void gl_rebind(){pBindFramebuffer(0x8D40,curFB);}
 // window point -> game point (320x480 buffer space)
 void gl_map(int ww,int wh,int ori,float px,float py,float&ox,float&oy){Box r=box(ww,wh,ori);F u=std::min(std::max((px-r.x)/r.w,0.f),1.f),v=std::min(std::max((py-r.y)/r.h,0.f),1.f),x,y;turn(ori,u,v,x,y);ox=std::min(x*DW,(F)DW-1);oy=std::min(y*DH,(F)DH-1);}

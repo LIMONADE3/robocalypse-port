@@ -45,16 +45,18 @@ bool vfs_read(const std::string&g,std::vector<uint8_t>&o){std::string h=vfs_host
   auto i=zip.find(low(norm(g)));if(i==zip.end())return false;Ent e=i->second;std::vector<uint8_t> c(e.csz);{std::lock_guard<std::mutex> l(zm);uint8_t lh[30];fseek(e.f,e.off,SEEK_SET);if(fread(lh,1,30,e.f)!=30)return false;fseek(e.f,e.off+30+u2(lh+26)+u2(lh+28),SEEK_SET);if(fread(c.data(),1,e.csz,e.f)!=e.csz)return false;}
   if(e.m==0){o.swap(c);return true;}o.reserve(e.usz);Inf f;f.p=c.data();f.e=f.p+c.size();return f.run(o)&&o.size()==e.usz;}
 // ---- stdio
-struct GF{std::vector<uint8_t> d;size_t pos=0;bool wr=false,dirty=false,ap=false;std::string host;};
+void ui_loaded(uint32_t addr,uint32_t n);
+struct GF{bool ui=false;std::vector<uint8_t> d;size_t pos=0;bool wr=false,dirty=false,ap=false;std::string host;};
 static std::map<uint32_t,GF*> files;static std::mutex fm;
 static GF*F(uint32_t h){std::lock_guard<std::mutex> l(fm);auto i=files.find(h);return i==files.end()?nullptr:i->second;}
 static void flush(GF*f){if(!f->dirty)return;std::string t=f->host+".tmp";FILE*o=fopen(t.c_str(),"wb");if(!o){logf_("cannot write %s",f->host.c_str());return;}size_t n=fwrite(f->d.data(),1,f->d.size(),o);fclose(o);if(n==f->d.size()){remove(f->host.c_str());rename(t.c_str(),f->host.c_str());}f->dirty=false;}
 H(h_fopen){std::string p=gs(A0),m=gs(A1);GF*f=new GF;bool w=m[0]=='w',a=m[0]=='a',plus=m.find('+')!=std::string::npos;bool ok=true;
   if(w||a||plus){f->host=vfs_host(p);f->wr=true;f->ap=a;ok=!f->host.empty();if(ok&&!w)ok=vfs_read(p,f->d)||a;if(w)f->dirty=true;if(a)f->pos=f->d.size();}else ok=vfs_read(p,f->d);
   if(g_verbose)logf_("fopen %s %s -> %s",p.c_str(),m.c_str(),ok?"ok":"FAIL");if(!ok){delete f;W32(c->err,2);RET(0);}
+  f->ui=p.find("wiiuielements.bin")!=std::string::npos;
   uint32_t h=gmalloc(96);memset(G+h,0,96);std::lock_guard<std::mutex> l(fm);files[h]=f;RET(h);}
 H(h_fclose){GF*f;{std::lock_guard<std::mutex> l(fm);auto i=files.find(A0);if(i==files.end())RET(~0u);f=i->second;files.erase(i);}flush(f);delete f;gfree(A0);RET(0);}
-H(h_fread){GF*f=F(A3);if(!f)RET(0);uint64_t n=(uint64_t)A1*A2;size_t av=f->pos<f->d.size()?f->d.size()-f->pos:0;if(n>av)n=av;if(n)memcpy(G+A0,&f->d[f->pos],n);f->pos+=n;RET(A1?n/A1:0);}
+H(h_fread){GF*f=F(A3);if(!f)RET(0);uint64_t n=(uint64_t)A1*A2;size_t av=f->pos<f->d.size()?f->d.size()-f->pos:0;if(n>av)n=av;if(n)memcpy(G+A0,&f->d[f->pos],n);f->pos+=n;if(f->ui)ui_loaded(A0,(uint32_t)n);RET(A1?n/A1:0);}
 static void put(GF*f,const void*p,size_t n){if(f->pos+n>f->d.size())f->d.resize(f->pos+n);if(n)memcpy(&f->d[f->pos],p,n);f->pos+=n;f->dirty=true;}
 H(h_fwrite){GF*f=F(A3);if(!f||!f->wr)RET(0);put(f,G+A0,(size_t)A1*A2);RET(A2);}
 H(h_fprintf){Args a{c,2,0};std::string s=gformat(gs(A1),a);GF*f=F(A0);if(f)put(f,s.data(),s.size());else if(g_verbose)logf_("[stderr] %s",s.c_str());RET(s.size());}

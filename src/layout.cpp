@@ -1,0 +1,67 @@
+// Any-aspect-ratio support. The game places everything on a 320x480 screen; these replace the few functions that know that.
+// g_lw x g_lh is the game-unit size of the real screen held upright (never smaller than 320x480).
+#include "rt.h"
+#include <set>
+// callers inside the world renderer only ask "could this be on screen?": answer for either orientation
+static bool cull(CPU*c){uint32_t l=c->r[14];return (l>=0x3f8c0&&l<0x3faf0)||(l>=0x53240&&l<0x532d4);}
+// constructors that keep their own copy of the screen size: remember where, so a window resize can refresh them
+struct Copy{uint32_t w,h;};static std::map<uint32_t,Copy> copies;
+OVERRIDE(af200){uint32_t l=c->r[14],sp=c->r[13];if(l==0xbc6cc){uint32_t o=R32(sp);copies[o]={o+8,o+12};}else if(l==0xbba9c){uint32_t o=R32(sp);copies[o]={o+12,o+16};}else if(l==0x71d0c){uint32_t o=R32(sp+4);copies[o]={o+24,o+28};}
+  RET(cull(c)?g_lh:g_lw);}
+void layout_resized(uint32_t facade,uint32_t ow,uint32_t oh){W32(facade+12,g_lw);W32(facade+16,g_lh);for(auto&k:copies)if(R32(k.second.w)==ow&&R32(k.second.h)==oh){W32(k.second.w,g_lw);W32(k.second.h,g_lh);}}
+OVERRIDE(af208){RET(g_lh);}
+static int32_t S32(uint32_t a){return (int32_t)R32(a);}
+// clip rectangle {x1,y1,x2,y2}, y down
+extern "C" void h_glScissor(CPU*);extern "C" void h_glEnable(CPU*);
+static bool clipReal;static int clipR[4];
+OVERRIDE(d1d70){uint32_t p=A1;int x=S32(p),y=S32(p+4),x2=S32(p+8),y2=S32(p+12);if(clipReal){x=clipR[0];y=clipR[1];x2=clipR[2];y2=clipR[3];clipReal=false;}A0=x;A1=g_lh-y2;A2=x2-x;A3=y2-y;h_glScissor(c);A0=0xC11;h_glEnable(c);}
+// ---- which window does an element record belong to?
+struct Win{uint32_t a,b;std::string name;bool mission;};static std::vector<Win> wins;
+static const std::set<std::string> MIS={"FlagButtons","HeroSelectedState","HQSelectedState","CYSelectedState","TurretSelectedState","HFSelectedState","ConstrSlotState","ResearchState","MissionMap","Minimap","InfoPanel","PausePanelSP","PausePanelMP","CommonMissionUI","CommonInvertedMissionUI","DIALOG","DIALOG_Tutorial","NOTIFY","Objectives"};
+void ui_loaded(uint32_t p,uint32_t n){static uint32_t base=0,got=0;if(!got)base=p;got+=n;if(got!=153392)return;got=0;wins.clear();uint32_t o=base+4;for(uint32_t i=0;i<R32(base);i++){uint32_t sz=R32(o+8);std::string nm=gs(o+R32(o+4));wins.push_back({o,o+sz,nm,MIS.count(nm)!=0});o+=sz;}if(g_verbose)logf_("ui table at %x, %zu windows",base,wins.size());}
+// record layout: rectangle at +12, record size at +44, name is the last string in the record
+static uint32_t elname(uint32_t rect){uint32_t p=rect-12,e=p+R32(p+44)-1;while(e>p&&!R8(e))e--;while(e>p&&R8(e-1)>32&&R8(e-1)<127)e--;return e;}
+static Win*winof(uint32_t a){for(auto&w:wins)if(a>=w.a&&a<w.b)return &w;return nullptr;}
+// element rectangle relative to the screen centre + edge anchors (1 left, 2 right, 4 top, 8 bottom) -> screen rectangle
+OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up?g_lw:g_lh,ch=up?g_lh:g_lw;Win*w=winof(r);
+  int x1=S32(r),y1=S32(r+4),x2=S32(r+8),y2=S32(r+12);
+  static std::map<uint64_t,int> seen;if(g_verbose&&!seen[((uint64_t)r<<8)|f|(up?128:0)]++)logf_("ui %s f%d up%d rect %d %d %d %d",w?w->name.c_str():"?",f,up,x1,y1,x2,y2);
+  if(w&&w->mission){
+    if(w->name=="CommonMissionUI"||w->name=="CommonInvertedMissionUI"){      // the four panels, in upright-phone space: HUD along the top edge, battlefield gets the rest
+      if(y2-y1>=300){x1=0;x2=g_lw;y1=160;y2=g_lh;}else{x1+=g_lw/2;x2+=g_lw/2;y1+=240;y2+=240;}
+      W32(o,x1);W32(o+4,y1);W32(o+8,x2);W32(o+12,y2);return;}
+    x1+=160;x2+=160;y1+=240;y2+=240;                                         // contents: measured from the panel's own top left
+    if(w->name!="InfoPanel"&&w->name!="Minimap"&&w->name!="PausePanelSP"&&w->name!="PausePanelMP"){
+      int fw=up?g_lw:g_lh-160,fh=up?g_lh-160:g_lw,ex=fw-320,ey=fh-320;        // battlefield is fw x fh instead of 320x320
+      int cx=(x1+x2)/2,cy=(y1+y2)/2;
+      if(x1==0&&y1==0&&x2==320&&y2==320&&w->name.compare(0,6,"DIALOG")==0){float k=std::max(fw,fh)/320.f;x1=(int)((fw-320*k)/2);x2=fw-x1;y1=(int)((fh-320*k)/2);y2=fh-y1;}
+      else if(w->name=="Objectives"||w->name=="NOTIFY"){if(x2-x1>=320&&y2-y1>=320){x1=y1=0;x2=fw;y2=fh;}else{x1+=ex/2;x2+=ex/2;y1+=ey/2;y2+=ey/2;}} // a list on a dimmed background
+      else{int mx=w->name!="MissionMap"&&w->name.compare(0,6,"DIALOG")?ex:cx>213?ex:cx>107?ex/2:0,my=cy>213?ey:cy>107?ey/2:0;x1+=mx;x2+=mx;y1+=my;y2+=my;}
+      if(!up){int t=(g_lw-(g_lh-160))/2;x1+=t;x2+=t;y1-=t;y2-=t;}}         // turned about the centre of a non-square panel
+    W32(o,x1);W32(o+4,y1);W32(o+8,x2);W32(o+12,y2);return;}
+  int aw=up?320:480,ah=up?480:320;      // menus keep their original arrangement, centred
+  if(x1<=-240&&y1<=-240&&x2>=240&&y2>=240){                              // full-screen picture: enlarge evenly until it covers the screen
+    float s=std::max(1.f,std::max(cw/(up?320.f:480.f),ch/(up?480.f:320.f)));x1=(int)floorf(x1*s);y1=(int)floorf(y1*s);x2=(int)ceilf(x2*s);y2=(int)ceilf(y2*s);}
+  else if(w&&w->name=="MainMenu"&&!strcmp(gs(elname(r)),"ANIMATION_MM")){  // shine on the title logo follows the picture behind it
+    float s=std::max(1.f,std::max(cw/(up?320.f:480.f),ch/(up?480.f:320.f)));x1=(int)lrintf(x1*s);y1=(int)lrintf(y1*s);x2=(int)lrintf(x2*s);y2=(int)lrintf(y2*s);}
+  int dx=aw/2-160,dy=ah/2-240;
+  if(f&1){x1-=dx;x2-=dx;}if(f&2){x1+=dx;x2+=dx;}if(f&4){y1-=dy;y2-=dy;}if(f&8){y1+=dy;y2+=dy;}
+  W32(o,x1+g_lw/2);W32(o+4,y1+g_lh/2);W32(o+8,x2+g_lw/2);W32(o+12,y2+g_lh/2);}
+// ---- battlefield. Its panel rectangle is in upright-phone space; contents are drawn upright and then turned about the
+// rectangle's centre. That only lines up when the rectangle is square, so in landscape draw with the turned rectangle.
+static bool landscape(CPU*c){int o=(int)call(c,0xe99c0,{0x112218});return o<2;}
+static void turned(uint32_t p,int*r){int w=r[2]-r[0],h=r[3]-r[1],cx2=r[0]+r[2],cy2=r[1]+r[3];W32(p,(cx2-h)/2);W32(p+4,(cy2-w)/2);W32(p+8,(cx2-h)/2+h);W32(p+12,(cy2-w)/2+w);}
+extern "C" void g_71f00(CPU*);
+void gl_fill(int x,int y,int w,int h,uint32_t rgb);
+OVERRIDE(71f00){uint32_t p=A0+16;if(g_lw>320){int g=(g_lw-320)/2+2;gl_fill(0,0,g,160,0x22384c);gl_fill(g_lw-g,0,g,160,0x22384c);} // strips beside the panel on squarer screens
+  if(!landscape(c)){g_71f00(c);return;}for(int i=0;i<4;i++)clipR[i]=S32(p+4*i);turned(p,clipR);clipReal=true;g_71f00(c);clipReal=false;for(int i=0;i<4;i++)W32(p+4*i,(uint32_t)clipR[i]);}
+// visible part of the battlefield in game units, for the way the screen is held now
+static void fieldSize(CPU*c,int&w,int&h){if(landscape(c)){w=g_lh-160;h=g_lw;}else{w=g_lw;h=g_lh-160;}}
+// scroller: view rectangle at +108, map limits at +124. Keep the view the right shape, about the same centre.
+extern "C" void g_5823c(CPU*);
+OVERRIDE(5823c){uint32_t v=A0+108;int w,h;fieldSize(c,w,h);int r[8];for(int i=0;i<8;i++)r[i]=S32(v+4*i);
+  if(r[2]>r[0]&&r[6]>r[4]&&(r[2]-r[0]!=w||r[3]-r[1]!=h)){for(int k=0;k<2;k++){int n=k?h:w,a=(r[k]+r[2+k]-n)/2;if(a+n>r[6+k])a=r[6+k]-n;if(a<r[4+k])a=r[4+k];if(n>r[6+k]-r[4+k])a=r[4+k]-(n-(r[6+k]-r[4+k]))/2;W32(v+4*k,a);W32(v+8+4*k,a+n);}}
+  g_5823c(c);}
+// minimap: outline of the visible part, scaled by the 4.12 factors at +0x8780/+0x8784
+extern "C" void g_60388(CPU*);
+OVERRIDE(60388){uint32_t b=A0+32768+0x780;int w,h;fieldSize(c,w,h);W32(b+16,S32(b+8)+((w*S32(b)+2048)>>12));W32(b+20,S32(b+12)+((h*S32(b+4)+2048)>>12));g_60388(c);}

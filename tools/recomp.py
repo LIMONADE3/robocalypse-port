@@ -355,12 +355,16 @@ with open(out+'/funcs.h','w') as h:
     h.write('#pragma once\n#include "cpu.h"\n')
     for f in names: h.write('void f_%x(CPU*);\n'%f)
     for n in imports: h.write('void %s(CPU*);\n'%san(n))
+src=''.join(open(x,encoding='utf8').read() for x in glob.glob(srcdir+'/*.c')+glob.glob(srcdir+'/*.cpp'))
+ovr={int(x,16) for x in re.findall(r'\bOVERRIDE\(([0-9a-f]+)\)',src)}
+have=set(re.findall(r'\b(?:H|FATAL)\((h\w+)\)',src))
+for x in ovr:
+    if x not in funcs: sys.exit('override of unknown function %x'%x)
+    funcs[x]='void o_%x(CPU*);\n'%x+funcs[x].replace('void f_%x('%x,'void g_%x('%x,1)+'\nvoid f_%x(CPU*c){o_%x(c);}'%(x,x)
 NF=24;per=(len(names)+NF-1)//NF
 for i in range(NF):
     with open(out+'/code_%02d.c'%i,'w') as o:
         o.write('#include "funcs.h"\n'+'\n'.join(funcs[f] for f in names[i*per:(i+1)*per])+'\n')
-src=''.join(open(x,encoding='utf8').read() for x in glob.glob(srcdir+'/*.c')+glob.glob(srcdir+'/*.cpp'))
-have=set(re.findall(r'\b(?:H|FATAL)\((h\w+)\)',src))
 miss=[n for n in imports if san(n) not in have]
 mi=S['__mod_init_func','__DATA']
 with open(out+'/tables.c','w') as o:

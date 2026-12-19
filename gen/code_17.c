@@ -3002,14 +3002,18 @@ r[0]=0x1u;
 L_af1f0: {uint32_t t=r[13];r[13]+=4;r[8]=R32(t+0);}
 {uint32_t t=r[13];r[13]+=20;r[4]=R32(t+0);r[5]=R32(t+4);r[6]=R32(t+8);r[7]=R32(t+12);}return;
 }
-void f_af200(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_af200(CPU*);
+void g_af200(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[0]=0x140u;
 return;
 }
-void f_af208(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void f_af200(CPU*c){o_af200(c);}
+void o_af208(CPU*);
+void g_af208(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[0]=0x1e0u;
 return;
 }
+void f_af208(CPU*c){o_af208(c);}
 void f_af210(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[3]=0x10b2f8u;
 r[0]=R32(r[3]+0x4u);

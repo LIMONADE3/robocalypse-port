@@ -6,6 +6,8 @@
 #include <mutex>
 #include <functional>
 #define H(n) extern "C" void n(CPU*c)
+// OVERRIDE(addr) replaces a recompiled game function; the original stays callable as g_<addr>
+#define OVERRIDE(a) extern "C" void o_##a(CPU*c)
 #define A0 c->r[0]
 #define A1 c->r[1]
 #define A2 c->r[2]
@@ -24,7 +26,7 @@ void datasym_set(const char*name,uint32_t addr);
 uint32_t call(CPU*c,uint32_t fn,std::initializer_list<uint32_t> a); // host -> guest
 CPU*new_cpu(uint32_t stack);
 void logf_(const char*f,...);
-extern bool g_verbose;extern std::string g_save;extern int g_scale;
+extern bool g_verbose;extern std::string g_save;extern float g_scale;extern int g_lw,g_lh;
 struct Args{CPU*c;int i;uint32_t va;uint32_t next(){if(va){uint32_t v=R32(va);va+=4;return v;}return arg(c,i++);}
   double nextd(){uint32_t a=next(),b=next();return u2d(a,b);} uint64_t next64(){uint64_t a=next();return a|((uint64_t)next()<<32);}};
 std::string gformat(const std::string&fmt,Args&a);

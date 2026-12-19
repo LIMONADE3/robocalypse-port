@@ -490,7 +490,8 @@ r[1]=r[4];
 r[14]=0xd1d68u;h_glGetIntegerv(c);
 {uint32_t t=r[13];r[13]+=12;r[4]=R32(t+0);r[7]=R32(t+4);}return;
 }
-void f_d1d70(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_d1d70(CPU*);
+void g_d1d70(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-8;W32(t+0,r[7]);W32(t+4,r[14]);r[13]-=8;}
 r[7]=r[13]+0x0u;
 r[0]=R32(r[1]);
@@ -505,6 +506,7 @@ r[0]=0xc11u;
 r[14]=0xd1da0u;h_glEnable(c);
 {uint32_t t=r[13];r[13]+=8;r[7]=R32(t+0);}return;
 }
+void f_d1d70(CPU*c){o_d1d70(c);}
 void f_d1da8(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-8;W32(t+0,r[7]);W32(t+4,r[14]);r[13]-=8;}
 r[7]=r[13]+0x0u;

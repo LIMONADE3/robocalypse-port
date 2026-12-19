@@ -28,6 +28,11 @@ Apple only lets approved apps use multicast, so automatic lobby discovery does n
 The game has its own screens for both. Rotate the phone (auto-rotate on, or locked to portrait) and it switches, even in
 the middle of a mission. On PC press R to swap, or make the window taller than it is wide.
 
+## Any screen shape
+The game is laid out for the real screen, without stretching: wider or taller screens show more of the battlefield, the
+panels stay on the edge, and menus stay centred over a full-screen background. See `src/layout.cpp`. Beyond about 2.8:1
+there are side borders. Players with different screens can play each other.
+
 ## Crossplay
 * Same Wi-Fi: Multiplayer -> Local -> one player taps Create, the others tap Join. Allow the game through
   the Windows firewall.

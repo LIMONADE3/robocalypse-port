@@ -90,19 +90,19 @@ static void host(CPU*c,uint32_t self,const std::string&cl,bool meta,const char*s
     if(is(s,"invalidate")){for(auto&t:timers)if(t.obj==self)t.obj=0;return;}}
   if(cl=="NSRunLoop"){if(is(s,"currentRunLoop")||is(s,"mainRunLoop"))RET(mainloop);if(is(s,"getCFRunLoop"))return;}
   if(cl=="NSAssertionHandler"){if(is(s,"currentHandler"))RET(mkobj(cl));logf_("assertion: %s",str_of(arg(c,6)).c_str());return;}
-  if(cl=="UIScreen"){if(is(s,"mainScreen"))RET(screen);if(is(s,"bounds")&&stret){rect(A2,0,0,320,480);return;}}
+  if(cl=="UIScreen"){if(is(s,"mainScreen"))RET(screen);if(is(s,"bounds")&&stret){rect(A2,0,0,(float)g_lw,(float)g_lh);return;}}
   if(cl=="UIDevice"){if(is(s,"currentDevice"))RET(mkobj(cl));if(is(s,"model"))RET(ns_string("iPhone"));if(is(s,"name"))RET(ns_string(getenv("ROBO_NAME")?getenv("ROBO_NAME"):"Player"));if(is(s,"orientation"))RET(1);if(strstr(s,"GeneratingDeviceOrientation"))return;}
   if(cl=="UIApplication"){if(is(s,"sharedApplication"))RET(app);if(is(s,"keyWindow"))RET(window_);if(is(s,"openURL:")){logf_("openURL %s",str_of(A2).c_str());RET(1);}return;}
   if(cl=="UIColor")RET(mkobj(cl));
   if(cl=="EAGLContext"){if(is(s,"initWithAPI:"))return;if(is(s,"setCurrentContext:")){ctx=A2;RET(1);}if(is(s,"currentContext"))RET(ctx);
-    if(is(s,"renderbufferStorage:fromDrawable:")){gl_drawable(320,480);RET(1);}if(is(s,"presentRenderbuffer:")){plat_present();RET(1);}}
-  if(cl=="CAEAGLLayer"){if(is(s,"setOpaque:")||is(s,"setDrawableProperties:"))return;if(is(s,"isOpaque"))RET(1);if(is(s,"bounds")&&stret){rect(A2,0,0,320,480);return;}}
+    if(is(s,"renderbufferStorage:fromDrawable:")){gl_drawable(g_lw,g_lh);RET(1);}if(is(s,"presentRenderbuffer:")){plat_present();RET(1);}}
+  if(cl=="CAEAGLLayer"){if(is(s,"setOpaque:")||is(s,"setDrawableProperties:"))return;if(is(s,"isOpaque"))RET(1);if(is(s,"bounds")&&stret){rect(A2,0,0,(float)g_lw,(float)g_lh);return;}}
   if(cl=="UITouch"){
     if(is(s,"phase"))RET(o->x);if(is(s,"tapCount"))RET(1);if(is(s,"timestamp")){double t=now_ns()/1e9;uint64_t u;memcpy(&u,&t,8);ret64(c,u);return;}
     if((is(s,"locationInView:")||is(s,"previousLocationInView:"))){bool pv=s[0]=='p';float x=u2f(o->a[pv?2:0]),y=u2f(o->a[pv?3:1]);if(stret){W32(A2,f2u_(x));W32(A2+4,f2u_(y));}else{A0=f2u_(x);A1=f2u_(y);}return;}}
   if(cl=="UIView"||cl=="UIViewController"||cl=="UIWindow"||cl=="UIImage"){
     if(is(s,"initWithCoder:")||is(s,"initWithFrame:"))return;if(is(s,"layer"))RET(layer);if(is(s,"layerClass"))RET(hostcls("CALayer"));
-    if((is(s,"bounds")||is(s,"frame"))&&stret){rect(A2,0,0,320,480);return;}if(is(s,"view"))RET(self==rootvc?mkobj("UIView"):view_);
+    if((is(s,"bounds")||is(s,"frame"))&&stret){rect(A2,0,0,(float)g_lw,(float)g_lh);return;}if(is(s,"view"))RET(self==rootvc?mkobj("UIView"):view_);
     if(is(s,"transform")&&stret){memset(G+A2,0,24);W32(A2,f2u_(1));W32(A2+12,f2u_(1));return;}
     if(!strncmp(s,"set",3)||is(s,"addSubview:")||is(s,"removeFromSuperview"))return;}
   if(cl=="MPMoviePlayerController"){if(is(s,"initWithContentURL:")){O(self)->s=O(A2)?O(A2)->s:"";g_movie=O(self)->s;if(g_verbose)logf_("movie %s",g_movie.c_str());timers.push_back({self,self,sel("_preloaded"),0.1,now_ns()+100000000ull,false});return;}
@@ -120,6 +120,7 @@ extern bool g_active;static bool was=true;
 // device rotation: 1 portrait, 2 upside down, 3/4 landscape (UIInterfaceOrientation)
 void app_orient(CPU*c,int o){msg(c,rootvc,"shouldAutorotateToInterfaceOrientation:",{(uint32_t)o});}
 // rotation the game is really drawing in (it can be locked in Options): 3 portrait, 2 upside down, 1/0 landscape
+void layout_resized(uint32_t facade,uint32_t ow,uint32_t oh);void app_resized(int ow,int oh){layout_resized(R32(view_+64),ow,oh);}
 int app_orientation(CPU*c){return (int)call(c,0xe99c0,{0x112218});}
 H(h_UIApplicationMain);
 void app_main(CPU*c){h_UIApplicationMain(c);}
