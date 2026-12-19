@@ -48,13 +48,13 @@ extern "C" void g_49380(CPU*);OVERRIDE(49380){uint32_t p=A0;if(p&&R32(p+0x278)>=
 extern "C" void g_26e2c(CPU*);OVERRIDE(26e2c){uint32_t p=R32(A0+0x10);uint32_t k=p?R32(p+0x278):0;if(k<4||k>7){g_26e2c(c);return;}static const char*const dst[4]={"CP_Oran","CP_Brow","CP_Teal","CP_Purp"};char*s=gs(0xeebc4)+10;memcpy(s,dst[k-4],8);g_26e2c(c);memcpy(s,"CP_Gray",8);}
 // ---------------------------------------------------------------- eight players
 // per player score table, the game has room for four
-static uint32_t stat[8][24];
+static uint32_t score[8][24];
 extern "C" void g_8588(CPU*);extern "C" void g_85c0(CPU*);extern "C" void g_85ec(CPU*);extern "C" void g_8654(CPU*);
-OVERRIDE(8654){memset(stat,0,sizeof stat);g_8654(c);}
-OVERRIDE(8588){if(!g_new.on){g_8588(c);return;}int p=(int16_t)A0,k=(int)A1;if(p>=0&&p<8&&k>=0&&k<24)stat[p][k]+=A2;if(p<4)g_8588(c);}
-OVERRIDE(85ec){if(!g_new.on){g_85ec(c);return;}int p=(int16_t)A0,k=(int)A1;if(p>=0&&p<8&&k>=0&&k<24&&(int)A2>(int)stat[p][k])stat[p][k]=A2;if(p<4)g_85ec(c);}
-OVERRIDE(85c0){if(!g_new.on){g_85c0(c);return;}int p=(int16_t)A0,k=(int)A1;RET(p>=0&&p<8&&k>=0&&k<24?stat[p][k]:0);}
-uint32_t newmode_stat(int p,int k){return stat[p&7][k];}
+OVERRIDE(8654){memset(score,0,sizeof score);g_8654(c);}
+OVERRIDE(8588){if(!g_new.on){g_8588(c);return;}int p=(int16_t)A0,k=(int)A1;if(p>=0&&p<8&&k>=0&&k<24)score[p][k]+=A2;if(p<4)g_8588(c);}
+OVERRIDE(85ec){if(!g_new.on){g_85ec(c);return;}int p=(int16_t)A0,k=(int)A1;if(p>=0&&p<8&&k>=0&&k<24&&(int)A2>(int)score[p][k])score[p][k]=A2;if(p<4)g_85ec(c);}
+OVERRIDE(85c0){if(!g_new.on){g_85c0(c);return;}int p=(int16_t)A0,k=(int)A1;RET(p>=0&&p<8&&k>=0&&k<24?score[p][k]:0);}
+uint32_t newmode_stat(int p,int k){return score[p&7][k];}
 // the mission is created with our player list
 extern "C" void g_9b484(CPU*);OVERRIDE(9b484){if(!g_new.on){g_9b484(c);return;}ticks=0;call(c,0xc445c,{g_new.seed%1000000+1001});static uint32_t mem=0;if(!mem)mem=gmalloc(128);uint32_t sp=c->r[13];bool ai=false;for(int i=0;i<g_new.n;i++){W32(mem+4*i,(uint32_t)g_new.s[i].team);W32(mem+32+4*i,(uint32_t)g_new.s[i].color);W8(mem+64+i,g_new.s[i].kind==2);ai|=g_new.s[i].kind==2;}
   A2=(uint32_t)g_new.n;A3=mem;W32(sp,mem+32);W32(sp+16,ai);W32(sp+20,mem+64);W32(sp+24,0);g_9b484(c);}
