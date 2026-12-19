@@ -92,7 +92,7 @@ static void host(CPU*c,uint32_t self,const std::string&cl,bool meta,const char*s
   if(cl=="NSRunLoop"){if(is(s,"currentRunLoop")||is(s,"mainRunLoop"))RET(mainloop);if(is(s,"getCFRunLoop"))return;}
   if(cl=="NSAssertionHandler"){if(is(s,"currentHandler"))RET(mkobj(cl));logf_("assertion: %s",str_of(arg(c,6)).c_str());return;}
   if(cl=="UIScreen"){if(is(s,"mainScreen"))RET(screen);if(is(s,"bounds")&&stret){rect(A2,0,0,(float)g_lw,(float)g_lh);return;}}
-  if(cl=="UIDevice"){if(is(s,"currentDevice"))RET(mkobj(cl));if(is(s,"model"))RET(ns_string("iPhone"));if(is(s,"name"))RET(ns_string(getenv("ROBO_NAME")?getenv("ROBO_NAME"):"Player"));if(is(s,"orientation"))RET(1);if(strstr(s,"GeneratingDeviceOrientation"))return;}
+  if(cl=="UIDevice"){if(is(s,"currentDevice"))RET(mkobj(cl));if(is(s,"model"))RET(ns_string("iPhone"));if(is(s,"name"))RET(ns_string(g_name));if(is(s,"orientation"))RET(1);if(strstr(s,"GeneratingDeviceOrientation"))return;}
   if(cl=="UIApplication"){if(is(s,"sharedApplication"))RET(app);if(is(s,"keyWindow"))RET(window_);if(is(s,"openURL:")){logf_("openURL %s",str_of(A2).c_str());RET(1);}return;}
   if(cl=="UIColor")RET(mkobj(cl));
   if(cl=="EAGLContext"){if(is(s,"initWithAPI:"))return;if(is(s,"setCurrentContext:")){ctx=A2;RET(1);}if(is(s,"currentContext"))RET(ctx);

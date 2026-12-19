@@ -42,7 +42,7 @@ static uint64_t TURN=TURNNS/(getenv("ROBO_SPEED")?atoi(getenv("ROBO_SPEED")):1);
 #else
 static const uint64_t TURN=TURNNS;static int lossy(){return 0;}
 #endif
-static const char*myname(){const char*n=getenv("ROBO_NAME");return n&&*n?n:"Player";}
+static const char*myname(){return g_name.c_str();}
 static std::string ipstr(uint32_t ip){in_addr a;a.s_addr=ip;return inet_ntoa(a);}
 static void send(uint32_t ip,uint16_t port,const Out&o){if(!open_)return;sockaddr_in a;memset(&a,0,sizeof a);a.sin_family=AF_INET;a.sin_addr.s_addr=ip;a.sin_port=htons(port);
   if(lossy())return;sendto(sock,(const char*)o.b.data(),(int)o.b.size(),0,(sockaddr*)&a,sizeof a);}

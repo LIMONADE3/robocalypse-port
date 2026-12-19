@@ -104,7 +104,9 @@ void plat_present(){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);ui_
 #include <signal.h>
 static void crash(int n){void*b[40];int k=backtrace(b,40);backtrace_symbols_fd(b,k,2);signal(n,SIG_DFL);raise(n);}
 #endif
-static void loadini(const std::string&p){FILE*f=fopen(p.c_str(),"r");if(!f)return;char b[512];while(fgets(b,sizeof b,f)){std::string s=b;while(!s.empty()&&isspace((unsigned char)s.back()))s.pop_back();size_t q=s.find('=');if(q==std::string::npos||s[0]=='#')continue;std::string k=s.substr(0,q),v=s.substr(q+1);if(k=="peer"&&!v.empty())g_peers.push_back(v);if(k=="bind")g_bind=v;if(k=="zoom"&&PC&&atof(v.c_str())>0)g_zoom=g_zoom_want=std::min(2.2f,std::max(.7f,(float)atof(v.c_str())));if(k=="panels"&&PC&&atof(v.c_str())>0)g_panel=std::min(1.f,std::max(.3f,(float)atof(v.c_str())));if(k=="verbose")g_verbose=atoi(v.c_str())!=0;if(k=="name")SDL_setenv("ROBO_NAME",v.c_str(),1);}fclose(f);}
+std::string g_name=getenv("ROBO_NAME")?getenv("ROBO_NAME"):"Player";
+static std::string trim(std::string s){while(!s.empty()&&isspace((unsigned char)s.back()))s.pop_back();size_t i=0;if(s.compare(0,3,"\xef\xbb\xbf")==0)i=3; /* Notepad may put an invisible mark at the start of the file */while(i<s.size()&&isspace((unsigned char)s[i]))i++;return s.substr(i);}
+static void loadini(const std::string&p){FILE*f=fopen(p.c_str(),"r");if(!f)return;char b[512];while(fgets(b,sizeof b,f)){std::string s=b;while(!s.empty()&&isspace((unsigned char)s.back()))s.pop_back();size_t q=s.find('=');if(q==std::string::npos||s[0]=='#')continue;std::string k=trim(s.substr(0,q)),v=trim(s.substr(q+1));if(k=="peer"&&!v.empty())g_peers.push_back(v);if(k=="bind")g_bind=v;if(k=="zoom"&&PC&&atof(v.c_str())>0)g_zoom=g_zoom_want=std::min(2.2f,std::max(.7f,(float)atof(v.c_str())));if(k=="panels"&&PC&&atof(v.c_str())>0)g_panel=std::min(1.f,std::max(.3f,(float)atof(v.c_str())));if(k=="verbose")g_verbose=atoi(v.c_str())!=0;if(k=="name")if(!v.empty())g_name=v;}fclose(f);}
 int main(int argc,char**argv){std::string ipa,dir;
 #ifdef __ANDROID__
   dir=SDL_AndroidGetExternalStoragePath();g_save=SDL_AndroidGetInternalStoragePath();ipa=dir+"/Robocalypse.ipa";
