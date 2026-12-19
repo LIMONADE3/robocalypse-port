@@ -24,7 +24,7 @@ static void nonblock(SOCKET s){fcntl(s,F_SETFL,fcntl(s,F_GETFL)|O_NONBLOCK);}
 extern std::vector<std::string> g_peers;extern std::string g_bind;extern uint8_t g_mac[6];
 namespace match{
 static const uint16_t PORT=28473;static const uint32_t MAGIC=0x324e4252;            // "RBN2": change when devices would no longer agree
-static const uint64_t MS=1000000ull,TURN=132812500ull;static const size_t MAXORDERS=30,AHEAD=23; // a turn is 4 steps of 136/4096 s
+static const uint64_t MS=1000000ull,TURNNS=132812500ull;static const size_t MAXORDERS=30,AHEAD=23; // a turn is 4 steps of 136/4096 s
 enum{WHO=1,HERE,JOIN,FULL,LOBBY,COLOR,BYE,TURNS,STATUS};
 struct Out{std::vector<uint8_t> b;Out(int t){u32(MAGIC);u8(t);}void u8(uint32_t v){b.push_back((uint8_t)v);}void u32(uint32_t v){for(int i=0;i<4;i++)u8(v>>(8*i));}void str(const char*s,size_t n){for(size_t i=0;i<n;i++)u8(*s?(uint8_t)*s++:0);}void raw(const uint8_t*p,size_t n){b.insert(b.end(),p,p+n);}};
 struct In{const uint8_t*p;size_t n,i=0;bool bad=false;uint32_t u8(){if(i>=n){bad=true;return 0;}return p[i++];}uint32_t u32(){uint32_t v=0;for(int k=0;k<4;k++)v|=u8()<<(8*k);return v;}void str(char*o,size_t m){for(size_t k=0;k<m;k++)o[k]=(char)u8();o[m-1]=0;}void raw(uint8_t*o,size_t m){for(size_t k=0;k<m;k++)o[k]=(uint8_t)u8();}};
@@ -36,10 +36,15 @@ static uint32_t hip;static uint16_t hport;static bool in_=false;static uint64_t 
 static bool run=false,local=false,live=false,flag=false,clock_=false,solo=false;static uint32_t matchId,lastMatch,exec_,orderSeq,orderAcked;static int myTurnSlot;static uint64_t nextTurn,startAt,stallSince;
 static std::vector<std::vector<Order>> turns;static std::vector<Order> pending,mineOut;static const std::vector<Order> none;static const std::vector<Order>*now_=&none;static std::map<uint32_t,uint32_t> myHash;static int slotOf[8];static bool desync=false;
 static uint64_t ns(){return now_ns();}
+#ifdef ROBO_TEST
+static uint64_t TURN=TURNNS/(getenv("ROBO_SPEED")?atoi(getenv("ROBO_SPEED")):1);static int lossy(){static int l=getenv("ROBO_LOSS")?atoi(getenv("ROBO_LOSS")):0;return l&&rand()%100<l;}
+#else
+static const uint64_t TURN=TURNNS;static int lossy(){return 0;}
+#endif
 static const char*myname(){const char*n=getenv("ROBO_NAME");return n&&*n?n:"Player";}
 static std::string ipstr(uint32_t ip){in_addr a;a.s_addr=ip;return inet_ntoa(a);}
 static void send(uint32_t ip,uint16_t port,const Out&o){if(!open_)return;sockaddr_in a;memset(&a,0,sizeof a);a.sin_family=AF_INET;a.sin_addr.s_addr=ip;a.sin_port=htons(port);
-  static int lose=getenv("ROBO_LOSS")?atoi(getenv("ROBO_LOSS")):0;if(lose&&rand()%100<lose)return; /* testing */ sendto(sock,(const char*)o.b.data(),(int)o.b.size(),0,(sockaddr*)&a,sizeof a);}
+  if(lossy())return;sendto(sock,(const char*)o.b.data(),(int)o.b.size(),0,(sockaddr*)&a,sizeof a);}
 static void shut(){if(open_)closesocket(sock);open_=false;}
 static bool opens(uint16_t port){shut();sinit();sock=socket(AF_INET,SOCK_DGRAM,0);if((intptr_t)sock<0)return false;int one=1;setsockopt(sock,SOL_SOCKET,SO_BROADCAST,(const char*)&one,sizeof one);
 #ifndef _WIN32
@@ -69,8 +74,9 @@ bool start(){if(R!=HOST||run||count()<2)return false;solo=false;begin(me^(uint32
 bool launching(){if(!flag)return false;flag=false;return true;}
 bool others(){if(!run||solo)return false;if(R==CLIENT)return true;for(auto&p:peers)if(p.in)return true;return false;}
 void began(){if(run){live=true;exec_=0;}}
-static void gone(Peer&p,const char*why){if(p.in&&run){Order o;memset(&o,0,sizeof o);o.slot=(uint8_t)slotOf[p.slot&7];o.d[0]=1;o.d[2]=0xff;o.d[3]=0x7f;pending.push_back(o);logf_("%s %s",L.s[p.slot].name,why);}p.in=false;}
-static void maybeover(){if(R!=HOST||!run||local)return;for(auto&p:peers)if(p.in)return;endmatch();dirty();}
+static Order leftOrder(int player){Order o;memset(&o,0,sizeof o);o.slot=(uint8_t)player;o.d[0]=1;o.d[2]=0xff;o.d[3]=0x7f;return o;}
+static void gone(Peer&p,const char*why){if(p.in&&run){pending.push_back(leftOrder(slotOf[p.slot&7]));logf_("%s %s",L.s[p.slot].name,why);}p.in=false;}
+static void maybeover(){if(R!=HOST||!run||local)return;for(auto&p:peers)if(p.in)return;endmatch();for(int i=1;i<8;i++)if(L.s[i].kind==1){bool here=false;for(auto&p:peers)here|=p.slot==i;if(!here)L.s[i].kind=0;}dirty();}
 void ended(){if(!run)return;local=live=false;if(R==HOST)maybeover();else if(R==CLIENT){sentAt=0;}else endmatch();}
 static void lobbyOut(Peer&p){Out o(LOBBY);o.u8(run);o.u32(matchId);o.u8(L.map);o.u32(L.seed);o.u8(p.slot);o.u32(p.colorSeq);for(auto&s:L.s){o.u8(s.kind);o.u8(s.color);o.str(s.name,20);}send(p.ip,p.port,o);p.sent=ns();}
 static void drop(size_t i,const char*why){Peer&p=peers[i];gone(p,why);if(L.s[p.slot].kind==1&&!run)L.s[p.slot].kind=0;peers.erase(peers.begin()+(long)i);dirty();maybeover();}
@@ -87,7 +93,7 @@ static void hostPacket(int t,In&in,uint32_t ip,uint16_t port){
   if(t==STATUS&&run){if(in.u32()!=matchId||!p->in)return;int st=(int)in.u8();uint32_t want=in.u32(),ex=in.u32(),ht=in.u32(),h=in.u32(),base=in.u32();int n=(int)in.u8();if(in.bad)return;if(want>p->want)p->want=std::min<uint32_t>(want,(uint32_t)turns.size());if(ex>p->exec)p->exec=ex;if(st==1)p->loaded=true;if(ht&&ht>(p->hash.empty()?0:p->hash.rbegin()->first))p->hash[ht]=h;check(*p);
     for(int i=0;i<n;i++){Order o;in.raw(o.d,28);if(in.bad)break;o.slot=(uint8_t)slotOf[p->slot];if(base+i==p->orderSeq){p->orderSeq++;pending.push_back(o);}}
     if(st==2){gone(*p,"has left the battlefield");maybeover();}}}
-static void lost(const char*why){note=why;logf_("%s",why);if(run&&local){solo=true;clock_=false;peers.clear();in_=false;R=NONE;shut();}else{shut();R=NONE;in_=false;endmatch();}}
+static void lost(const char*why){note=why;logf_("%s",why);if(run&&local){for(int k=0;k<g_new.n;k++)if(g_new.s[k].kind==1&&k!=g_new.local)mineOut.insert(mineOut.begin(),leftOrder(k));solo=true;clock_=false;peers.clear();in_=false;R=NONE;shut();}else{shut();R=NONE;in_=false;endmatch();}}
 static void clientPacket(int t,In&in,uint32_t ip,uint16_t port){if(ip!=hip||port!=hport)return;
   if(t==FULL){lost(in.u8()?"That game has already started":"That game is full");return;}
   if(t==BYE){lost("The host has closed the game");return;}
@@ -100,6 +106,7 @@ void poll(){if(!open_)return;uint64_t now=ns();
   for(int k=0;k<400;k++){uint8_t b[2048];sockaddr_in a;socklen_t n=sizeof a;int r=(int)recvfrom(sock,(char*)b,sizeof b,0,(sockaddr*)&a,&n);if(r<0)break;In in{b,(size_t)r};if(in.u32()!=MAGIC)continue;int t=(int)in.u8();uint32_t ip=a.sin_addr.s_addr;uint16_t port=ntohs(a.sin_port);
     if(R==HOST)hostPacket(t,in,ip,port);else if(R==CLIENT)clientPacket(t,in,ip,port);else if(t==HERE&&!run){Found f;f.players=(int)in.u8();f.room=(int)in.u8();f.map=(int)in.u8();f.playing=in.u8()!=0;char nm[20];in.str(nm,20);if(in.bad)continue;f.name=nm;f.ip=ip;f.port=port;f.seen=now;bool old=false;for(auto&x:F)if(x.ip==ip&&x.port==port){x=f;old=true;}if(!old)F.push_back(f);}
     if(!open_)return;}
+  now=ns();
   if(R==NONE){if(run)return;F.erase(std::remove_if(F.begin(),F.end(),[&](const Found&f){return now-f.seen>3500*MS;}),F.end());if(now-sentAt>700*MS){sentAt=now;broadcast(Out(WHO));}return;}
   if(R==CLIENT){
     if(!in_){if(now-joinAt>6000*MS){lost("The host does not answer");return;}if(now-sentAt>300*MS){sentAt=now;Out o(JOIN);o.u32(me);o.str(myname(),20);o.u8(me>>8&7);send(hip,hport,o);}return;}

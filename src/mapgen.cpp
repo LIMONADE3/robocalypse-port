@@ -41,15 +41,30 @@ struct Gen{const Src&s;Rng r;int W,H;std::vector<Lab> q;std::vector<uint8_t> pro
   Lab&at(int x,int y){return q[(size_t)y*W+x];}
   Lab src(int x,int y,int dx,int dy,int f){int sx=x+dx;if(f)sx=W-1-sx;return{(int16_t)sx,(int16_t)(y+dy),(uint8_t)f};}
   // cost of pasting the rectangle; the inner part (core) must come from the new piece. Applies it when go is set.
+  // plain ground may go anywhere but over the row where both halves meet
+  bool lock(int X,int Y){return mask?Y>=H-2:prot[(size_t)Y*W+X]!=0;}
+  const std::vector<uint8_t>*mask=nullptr; // instead of the core rectangle: exactly these cells
   long long paste(int x0,int y0,int x1,int y1,int cx0,int cy0,int cx1,int cy1,int dx,int dy,int f,bool go){int w=x1-x0+1,h=y1-y0+1,S=w*h,T=S+1;fl.init(S+2);std::vector<Lab> nl((size_t)w*h);std::vector<uint8_t> ok((size_t)w*h);
     for(int y=0;y<h;y++)for(int x=0;x<w;x++){Lab l=src(x0+x,y0+y,dx,dy,f);bool in=s.in(l.x,l.y)&&l.y>=2&&l.y<=H-3;Lab p;if(in){p=s.partner(l);in=p.y>=2&&p.y<=H-3;}ok[y*w+x]=in;nl[y*w+x]=in?l:at(x0+x,y0+y);}
-    for(int y=0;y<h;y++)for(int x=0;x<w;x++){int X=x0+x,Y=y0+y,i=y*w+x;bool core=X>=cx0&&X<=cx1&&Y>=cy0&&Y<=cy1;bool edge=(x==0&&X>0)||(y==0&&Y>0)||(x==w-1&&X<W-1)||(y==h-1&&Y<H-1);
-      if(core&&!ok[i])return INF;if(core&&prot[(size_t)Y*W+X])return INF;
-      if(core)fl.add(i,T,INF,0);else if(edge||!ok[i]||prot[(size_t)Y*W+X])fl.add(S,i,INF,0);
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){int X=x0+x,Y=y0+y,i=y*w+x;bool core=mask?(*mask)[(size_t)Y*W+X]!=0:X>=cx0&&X<=cx1&&Y>=cy0&&Y<=cy1;bool edge=(x==0&&X>0)||(y==0&&Y>0)||(x==w-1&&X<W-1)||(y==h-1&&Y<H-1);
+      if(core&&!ok[i])return INF;if(core&&lock(X,Y))return INF;
+      if(core)fl.add(i,T,INF,0);else if(edge||!ok[i]||lock(X,Y))fl.add(S,i,INF,0);
       for(int k=0;k<2;k++){int x2=x+(k==0),y2=y+(k==1);if(x2>=w||y2>=h)continue;int j=y2*w+x2;Lab a1=at(X,Y),a2=at(x0+x2,y0+y2),b1=nl[i],b2=nl[j];int c=1+s.diff(a1,b1)+s.diff(a2,b2);int oa1=s.obs(a1),oa2=s.obs(a2),ob1=s.obs(b1),ob2=s.obs(b2);
+        // the new piece ends here because the original map does: whatever stands there is cut off already
+        int rim=0;if(ok[i]!=ok[j]){c+=c-1;if(ok[i]?ob1|oa1:ob2|oa2)rim=20000;}
         // cutting between i (old) and j (new) or the other way round: never through an obstacle
-        int pen=0;if(oa1&oa2)pen+=20000;if(ob1&ob2)pen+=20000;if((oa1|ob1)&&c>400)pen+=2500;if((oa2|ob2)&&c>400)pen+=2500;if(c>600)c+=(c-600)*2;if(c>3000)c+=(c-3000)*2;fl.add(i,j,c+pen,c+pen);}}
+        int pen=rim;if(oa1&oa2)pen+=20000;if(ob1&ob2)pen+=20000;if((oa1|ob1)&&c>400)pen+=2500;if((oa2|ob2)&&c>400)pen+=2500;if(c>600)c+=(c-600)*2;if(c>3000)c+=(c-3000)*2;fl.add(i,j,c+pen,c+pen);}}
     long long v=fl.run(S,T);if(go){auto sd=fl.side(S);for(int i=0;i<w*h;i++)if(!sd[i])q[(size_t)(y0+i/w)*W+x0+i%w]=nl[i];}return v;}
+  // is something sliced at this cell's edge? (a tree whose other half was replaced by plain ground)
+  bool sliced(int x,int y){static const int D[8]={1,0,-1,0,0,1,0,-1};Lab l=at(x,y);int o=s.obs(l);if(!o)return false;for(int k=0;k<4;k++){int X=x+D[2*k],Y=y+D[2*k+1];if(X<0||Y<0||X>=W||Y>=H)continue;Lab n=at(X,Y);int ex=l.x+(l.f?-D[2*k]:D[2*k]),ey=l.y+D[2*k+1];if(n.x==ex&&n.y==ey&&n.f==l.f)continue;
+      int e=3;if(ex>=0&&ex<W&&ey>=0&&ey<H)e=s.obs(Lab{(int16_t)ex,(int16_t)ey,l.f});if(o&e&~s.obs(n))return true;}return false;}
+  int slices(){int c=0;for(int y=0;y<H;y++)for(int x=0;x<W;x++)c+=sliced(x,y);return c;}
+  // put plain ground over things that were sliced
+  void heal(){std::vector<uint8_t> tried((size_t)W*H,0),m;int now=slices(),reach=99;for(int it=0;it<36&&now>0;it++){int st=-1;for(int i=0;i<W*H&&st<0;i++)if(!tried[i]&&i<W*(H-2)&&sliced(i%W,i/W))st=i;if(st<0){if(reach==5)break;reach=reach==99?9:5;std::fill(tried.begin(),tried.end(),0);continue;}
+      m.assign((size_t)W*H,0);std::vector<int> qu{st};m[st]=1;tried[st]=1;int x0=st%W,x1=x0,y0=st/W,y1=y0;for(size_t i=0;i<qu.size()&&qu.size()<700;i++){int x=qu[i]%W,y=qu[i]/W;x0=std::min(x0,x);x1=std::max(x1,x);y0=std::min(y0,y);y1=std::max(y1,y);for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){int X=x+dx,Y=y+dy;if(X<0||Y<0||X>=W||Y>=H)continue;int j=Y*W+X;if(m[j]||Y>=H-2||!s.obs(q[j])||abs(X-st%W)>reach||abs(Y-st/W)>reach)continue;m[j]=1;tried[j]=1;qu.push_back(j);}}
+      if(x1-x0>34||y1-y0>26)continue;int a0=std::max(0,x0-6),a1=std::min(W-1,x1+6),b0=std::max(0,y0-6),b1=std::min(H-1,y1+6);long long bc=INF;int bd[3]={0,0,0},ev=0;mask=&m;
+      for(int c=0;c<240&&ev<12;c++){int f=r.in(0,1),dx=r.in(-x0,W-1-x1),dy=r.in(2-y0,H-3-y1);bool good=true;for(int i:qu){Lab l=src(i%W,i/W,dx,dy,f);if(!s.in(l.x,l.y)||l.y<2||l.y>H-3||s.obs(l)){good=false;break;}}if(!good)continue;ev++;long long v=paste(a0,b0,a1,b1,0,0,0,0,dx,dy,f,false);if(v<bc){bc=v;bd[0]=dx;bd[1]=dy;bd[2]=f;}}
+      if(bc<INF){std::vector<Lab> keep=q;paste(a0,b0,a1,b1,0,0,0,0,bd[0],bd[1],bd[2],true);int n=slices();if(n<now){now=n;std::fill(tried.begin(),tried.end(),0);}else q=keep;}mask=nullptr;}}
 };
 bool mapgen(int id,uint32_t seed,int players,int tries,const std::function<bool(const std::string&,Bytes&)>&rd,GenMap&out){
   Src s;s.id=id;Bytes g,p,a,b,ta,tb,m0,m1;if(!rd("gameplaymap.bin",g)||!rd("pathfmap.bin",p)||!rd("terrain1.scr",a)||!rd("terrain2.scr",b)||!rd("terrain/0.pvr",ta)||!rd("terrain/1.pvr",tb)||!rd("minimap/0.pvr",m0)||!rd("minimap/1.pvr",m1))return false;
@@ -82,7 +97,7 @@ bool mapgen(int id,uint32_t seed,int players,int tries,const std::function<bool(
         int bad=0;for(int y=y0;y<=y1&&bad<INF;y++)for(int x=x0;x<=x1;x++){Lab l=G.src(x,y,dx,dy,f);if(!s.in(l.x,l.y)||l.y<2||l.y>H-3){bad=INF;break;}if(s.obs(l))bad+=(abs(x-base[k].x)<8&&abs(y-base[k].y)<8)?3:1;}
         if(bad>=bc/2500+1||bad>=INF)continue;long long v=G.paste(px0,py0,px1,py1,x0,y0,x1,y1,dx,dy,f,false);if(v>=INF/2)continue;v=v/5+2500LL*bad;if(v<bc){bc=v;bd[0]=dx;bd[1]=dy;bd[2]=f;}}
       if(bc<INF)G.paste(px0,py0,px1,py1,x0,y0,x1,y1,bd[0],bd[1],bd[2],true);for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++)G.prot[(size_t)y*W+x]=1;}
-    bgpatch(14);
+    bgpatch(14);if(att<3)G.heal();int cuts=G.slices();
     // the whole map
     const int FW=2*W,FH=2*H;std::vector<Lab> full((size_t)FW*FH);bool rot=SYM[id].t=='R';
     auto img=[&](Pt c,int k)->Pt{if(k&2){c.y=FH-1-c.y;if(rot)c.x=W-1-c.x;}if(k&1)c.x=FW-1-c.x;return c;};
@@ -116,7 +131,7 @@ bool mapgen(int id,uint32_t seed,int players,int tries,const std::function<bool(
     auto reach=[&](Pt c){int n=0;for(int k=0;k<4;k++){Pt e=img(c,k);if(!seen[(size_t)e.y*FW+e.x])n++;}return n;};
     int un=0;for(Pt f:flags)un+=reach(f);for(auto&t:bt)for(Pt e:t)un+=reach(e);
     pads.erase(std::remove_if(pads.begin(),pads.end(),[&](Ob&o){return reach(o.p)>0;}),pads.end());deps.erase(std::remove_if(deps.begin(),deps.end(),[&](Ob&o){return reach(o.p)>0;}),deps.end());picks.erase(std::remove_if(picks.begin(),picks.end(),[&](Ob&o){return reach(o.p)>0;}),picks.end());
-    int score=10000-bad*100-un*300+nz;if(score<=bestScore)continue;bestScore=score;
+    int score=10000-bad*100-un*300+nz-std::min(cuts,60);if(score<=bestScore)continue;bestScore=score;
     // ---- write the files
     GenMap m;m.w=FW;m.h=FH;m.score=score;
     // which spot each player gets: a ring around the map, so team mates (neighbouring numbers) are neighbours
@@ -157,5 +172,5 @@ bool mapgen(int id,uint32_t seed,int players,int tries,const std::function<bool(
     for(int y=0;y<140;y++)for(int x=0;x<140;x++){int x0=x*FW*16/140,x1=(x+1)*FW*16/140,y0=y*FH*16/140,y1=(y+1)*FH*16/140;int c[3]={0,0,0},n=0;for(int Y=y0;Y<y1;Y+=2)for(int X=x0;X<x1;X+=2){Lab l=full[(size_t)(Y>>4)*FW+(X>>4)];int u=X&15;if(l.f)u=15-u;uint32_t v=s.pix(l.x*16+u,l.y*16+(Y&15));c[0]+=v&255;c[1]+=v>>8&255;c[2]+=v>>16&255;n++;}
       for(auto&e:m.marks){int ex=(e.x*2+1)*70/FW,ey=(e.y*2+1)*70/FH,dx=abs(x-ex),dy=abs(y-ey);if(dx<=1&&dy<=1&&(e.t==0||dx+dy<2)){int b2=dx+dy==0||(e.t==0&&dx+dy==1);static const int C[2][3]={{235,235,235},{255,170,60}};for(int k=0;k<3;k++)c[k]=(b2?C[e.t?1:0][k]:20)*n;}}
       for(int k=0;k<2;k++){int d=k?31:100;uint32_t v=((uint32_t)(c[0]/n*d/100)*31/255)<<11|((uint32_t)(c[1]/n*d/100)*31/255)<<6|((uint32_t)(c[2]/n*d/100)*31/255)<<1|1;Bytes&o=k?m.mini1:m.mini0;size_t q2=hd+2*((size_t)y*w4(m0,8)+x);o[q2]=(uint8_t)v;o[q2+1]=(uint8_t)(v>>8);}}
-    best=std::move(m);if(bad==0&&un==0)break;}
+    best=std::move(m);if(bad==0&&un==0&&(cuts<10||att>=1))break;}
   if(bestScore<0)return false;out=std::move(best);return true;}
