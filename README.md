@@ -1,0 +1,40 @@
+# Robocalypse: Mobile Mayhem - native port (static recompilation)
+
+The 32-bit ARM code of version 1.6.0 is translated to C ahead of time (`tools/recomp.py` -> `gen/`).
+`src/` replaces iPhone OS (UIKit, OpenGL ES, audio, sockets, C/C++ runtime) on top of SDL2.
+
+**Keep the repository private.** `gen/` is derived from the game's own code. The .ipa and music.pak are
+ignored by git and are never put in the builds; each player supplies their own copy.
+
+## Build (GitHub does it)
+1. Create a private repository and push this folder to it.
+2. Open the Actions tab, pick "build", wait for it to finish.
+3. Download `Robocalypse-Windows` and `Robocalypse-Android`.
+
+## Play on Windows
+Put `Robocalypse.ipa` and `music.pak` next to `Robocalypse.exe`. F11 = full screen, R = flip the screen.
+Saves are in the `save` folder. Settings are in `robocalypse.ini`.
+
+## Play on Android (64-bit, Android 5+)
+Install the APK, import the .ipa and music.pak on the first screen, tap Play.
+
+## Play on iPhone / iPad (64-bit, iOS 13+)
+The iOS build is unsigned: install it with a sideloading tool that signs it with your Apple ID. Open it once, then
+in the Files app put `Robocalypse.ipa` (the original game) and `music.pak` in the Robocalypse folder and reopen it.
+Apple only lets approved apps use multicast, so automatic lobby discovery does not work on iPhone: set `peer=` in
+`robocalypse.ini` on the iPhone AND on the other device, then use Multiplayer -> Local.
+
+## Crossplay
+* Same Wi-Fi: Multiplayer -> Local -> one player taps Create, the others tap Join. Allow the game through
+  the Windows firewall.
+* Over the internet: put all devices on the same VPN (Tailscale, ZeroTier...) and enter each other's VPN
+  address (`peer=` in robocalypse.ini on PC, "Friend's IP address" on Android), then use Local as above.
+* "Global" used the publisher's servers and is not expected to work.
+
+## Not done
+* Cutscene videos are skipped.
+* The in-game resource updater (FTP) is disabled.
+* C++ exceptions inside the game are treated as fatal (none seen in testing).
+
+## Regenerate gen/
+`python3 tools/recomp.py <Payload/Robocalypse.app/Robocalypse> src gen`
