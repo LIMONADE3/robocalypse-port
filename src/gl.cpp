@@ -139,7 +139,7 @@ static int ovW=1,ovH=1,ori_=3;
 void gl_quad(int ww,int wh,int ori){ori_=ori;ovW=ww;ovH=wh;Box r=box(ww,wh,ori);F P[8],T[8];for(int k=0;k<4;k++){F u=(F)(k&1),v=(F)(k>>1),x,y;turn(ori,u,v,x,y);P[2*k]=(r.x+u*r.w)/ww*2-1;P[2*k+1]=1-(r.y+v*r.h)/wh*2;T[2*k]=x;T[2*k+1]=1-y;}blit(drawTex,(uint32_t)sysFB,ww,wh,P,T,true);}
 void gl_pvrtc(const uint8_t*src,uint32_t len,int w,int h,bool two,std::vector<uint8_t>&out){pvrtc(src,len,w,h,two,out);}
 // our own screens: a picture over part of the window (fractions, y down)
-void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,float x1,float y1){static uint32_t t=0;static int tw=0,th=0;if(!t)pGenTextures(1,&t);if(changed||w!=tw||h!=th){if(w!=tw||h!=th)tex(t,w,h);tw=w;th=h;I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);pBindTexture(0xDE1,t);pTexImage2D(0xDE1,0,0x1908,w,h,0,0x1908,0x1401,px);pBindTexture(0xDE1,(uint32_t)o);pPixelStorei(0xCF5,al);}
+void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,float x1,float y1,int which){static uint32_t t_[2];static int tw_[2],th_[2];uint32_t&t=t_[which];int&tw=tw_[which],&th=th_[which];if(!t)pGenTextures(1,&t);if(changed||w!=tw||h!=th){if(w!=tw||h!=th)tex(t,w,h);tw=w;th=h;I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);pBindTexture(0xDE1,t);pTexImage2D(0xDE1,0,0x1908,w,h,0,0x1908,0x1401,px);pBindTexture(0xDE1,(uint32_t)o);pPixelStorei(0xCF5,al);}
   F P[8],T[8];for(int k=0;k<4;k++){F u=(F)(k&1),v=(F)(k>>1);P[2*k]=(x0+u*(x1-x0))*2-1;P[2*k+1]=1-(y0+v*(y1-y0))*2;T[2*k]=u;T[2*k+1]=v;}blend_=true;blit(t,(uint32_t)sysFB,ovW,ovH,P,T,false);blend_=false;}
 // ---- zoomed battlefield. Drawing the tiles straight at an odd scale shows seams between them, so the battlefield is drawn
 // off-screen at the normal whole-number scale and the finished picture is fitted into its panel.
@@ -155,7 +155,18 @@ void gl_world_begin(int x,int y,int w,int h,float z){if(wOn||!drawFB)return;F uw
   memset(wC,0,sizeof wC);wC[0]=DW/uw;wC[5]=DH/uh;wC[10]=wC[15]=1;wC[12]=(DW-2*x)/uw-1;wC[13]=1-(DH-2*y)/uh;
   F X0=2.f*x/DW-1,X1=2.f*(x+uw)/DW-1,Y0=1-2.f*y/DH,Y1=1-2.f*(y+uh)/DH;F P[8]={X0,Y0,X1,Y0,X0,Y1,X1,Y1};memcpy(wP,P,sizeof P);
   I mm;pGetIntegerv(0xBA0,&mm);pMatrixMode(0x1701);pPushMatrix();pLoadMatrixf(wC);ortho(0,(F)DW,(F)DH,0,-32768.f,32768.f);pMatrixMode(mm);wOn=true;}
-void gl_world_end(){if(!wOn)return;wOn=false;I mm;pGetIntegerv(0xBA0,&mm);pMatrixMode(0x1701);pPopMatrix();pMatrixMode(mm);pBindFramebuffer(0x8D40,drawFB);
+// What lies past the edge of the map: a dark metal plate, and around the map a frame made from the one of the small map.
+// Both pictures come from layout.cpp; x,y is the map point in the view's top left corner, w,h the size of the view, mw,mh of the map.
+static uint32_t eT[2];static F eV[6];static bool eOn=false;
+void gl_edge_art(int which,const uint8_t*px,int w,int h){pGenTextures(1,&eT[which]);I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);pBindTexture(0xDE1,eT[which]);pTexParameteri(0xDE1,0x2801,0x2601);pTexParameteri(0xDE1,0x2800,0x2601);pTexParameteri(0xDE1,0x2802,which?0x812F:0x8370);pTexParameteri(0xDE1,0x2803,0x8370);pTexImage2D(0xDE1,0,0x1908,w,h,0,0x1908,0x1401,px);pBindTexture(0xDE1,(uint32_t)o);pPixelStorei(0xCF5,al);}
+void gl_edge(float x,float y,float w,float h,float mw,float mh){F v[6]={x,y,w,h,mw,mh};memcpy(eV,v,sizeof v);eOn=true;}
+static void edges(){eOn=false;if(!eT[0]||!eT[1])return;F x=eV[0],y=eV[1],w=eV[2],h=eV[3],mw=eV[4],mh=eV[5];const F f=13,in=1.5f;if(x>=in&&y>=in&&x+w<=mw-in&&y+h<=mh-in)return;
+  auto quad=[&](uint32_t t,const F*q,const F*T){F P[8];for(int i=0;i<4;i++){F a=q[2*i]-x,b=q[2*i+1]-y,X,Y;switch(ori_){case 0:X=b;Y=w-a;break;case 1:X=h-b;Y=a;break;case 2:X=w-a;Y=h-b;break;default:X=a;Y=b;}P[2*i]=X*g_scale/wW*2-1;P[2*i+1]=1-Y*g_scale/wH*2;}F TT[8];memcpy(TT,T,sizeof TT);blit(t,wFB,wW,wH,P,TT,false);};
+  auto plate=[&](F a,F b,F c,F d){a=std::max(a,x-9);b=std::max(b,y-9);c=std::min(c,x+w+9);d=std::min(d,y+h+9);if(a>=c||b>=d)return;F q[8]={a,b,c,b,a,d,c,d},T[8];for(int i=0;i<8;i++)T[i]=q[i]/420;quad(eT[0],q,T);};
+  const F far=100000;plate(-far,-far,far,0);plate(-far,mh,far,far);plate(-far,0,0,mh);plate(mw,0,far,mh);blend_=true;const F L=160*f/11;
+  struct Q{F a[8];F n;bool on;}q[4]={{{-f,-f,in,in,-f,mh+f,in,mh-in},mh,x<in},{{mw+f,-f,mw-in,in,mw+f,mh+f,mw-in,mh-in},mh,x+w>mw-in},{{-f,-f,in,in,mw+f,-f,mw-in,in},mw,y<in},{{-f,mh+f,in,mh-in,mw+f,mh+f,mw-in,mh-in},mw,y+h>mh-in}};
+  for(auto&e:q)if(e.on){F T[8]={0,-f/L,1,in/L,0,(e.n+f)/L,1,(e.n-in)/L};quad(eT[1],e.a,T);}blend_=false;}
+void gl_world_end(){if(!wOn)return;wOn=false;I mm;pGetIntegerv(0xBA0,&mm);pMatrixMode(0x1701);pPopMatrix();pMatrixMode(mm);if(eOn)edges();pBindFramebuffer(0x8D40,drawFB);
   F T[8]={0,1,1,1,0,0,1,0};{F bx,by,z=g_camx,w=g_camy;switch(ori_){case 0:bx=w;by=-z;break;case 1:bx=-w;by=z;break;case 2:bx=-z;by=-w;break;default:bx=z;by=w;} // camera between two map units
     bx*=g_scale/wW;by*=g_scale/wH;for(int i=0;i<4;i++){T[2*i]+=bx;T[2*i+1]-=by;}}
   if(wSc)pEnable(0xC11);
@@ -169,6 +180,8 @@ void gl_fit(int ww,int wh,int ori,float&x,float&y,float&s){Box r=box(ww,wh,ori);
 // window point -> game point (320x480 buffer space)
 void gl_map(int ww,int wh,int ori,float px,float py,float&ox,float&oy){Box r=box(ww,wh,ori);F u=std::min(std::max((px-r.x)/r.w,0.f),1.f),v=std::min(std::max((py-r.y)/r.h,0.f),1.f),x,y;turn(ori,u,v,x,y);ox=std::min(x*DW,(F)DW-1);oy=std::min(y*DH,(F)DH-1);}
 // draw something larger or smaller: the point x,y moves to fx,fy and everything around it is scaled
+// where a point about to be drawn lands on the game's own screen (game units, y down)
+void gl_where(float x,float y,float&bx,float&by){F m[16],p[16];pGetFloatv(0xBA6,m);pGetFloatv(0xBA7,p);F e[4],q[4];for(int i=0;i<4;i++)e[i]=m[i]*x+m[4+i]*y+m[12+i];for(int i=0;i<4;i++)q[i]=p[i]*e[0]+p[4+i]*e[1]+p[8+i]*e[2]+p[12+i]*e[3];bx=(q[0]/q[3]+1)/2*DW;by=(1-q[1]/q[3])/2*DH;}
 void gl_about(float x,float y,float fx,float fy,float s){I mm;pGetIntegerv(0xBA0,&mm);pMatrixMode(0x1700);pPushMatrix();pTranslatef(fx,fy,0);pScalef(s,s,1);pTranslatef(-x,-y,0);pMatrixMode(mm);}
 void gl_about_end(){I mm;pGetIntegerv(0xBA0,&mm);pMatrixMode(0x1700);pPopMatrix();pMatrixMode(mm);}
 void gl_scale(float s){pScalef(s,s,1);}

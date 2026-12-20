@@ -2,7 +2,7 @@
 #include "mapgen.h"
 #include <string>
 struct CPU;
-bool ui_active();                                 // one of our own screens covers the game
+bool ui_active();int ui_hover(float fx,float fy);                                 // one of our own screens covers the game
 void ui_poll(CPU*c);                              // every frame
 void ui_touch(int phase,float x,float y);         // window fractions
 bool ui_key(int key);                             // typing an address

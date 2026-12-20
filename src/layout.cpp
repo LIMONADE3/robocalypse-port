@@ -2,9 +2,11 @@
 // g_lw x g_lh is the game-unit size of the real screen held upright (never smaller than 320x480).
 #include "rt.h"
 #include "lobby.h"
+#include "cursor.h"
 #include <set>
 // PC: the battlefield fills the whole window; the unit and map panels are shrunk and lie on top of it in the corners (units top right, map bottom left),
 // and the pause panel opens in the middle. On phones the panels keep their own strip, 160 units deep.
+static int flagKind=CUR_ACTION; // which flag the player is about to place
 bool g_pc=false;float g_panel=0.6f;static int hud(){return g_pc?0:160;}static int panelSize(){return (int)ceilf(168*g_panel);}
 // callers inside the world renderer only ask "could this be on screen?": answer for either orientation
 float g_zoom=1,g_zoom_want=1; // how much more of the battlefield is shown than on the phone (PC: mouse wheel)
@@ -81,11 +83,12 @@ static uint64_t lastField=0;   // when the battlefield was last drawn
 static bool onTop(){return R32(0xff3f8+0x24)==mission()+4;}
 bool mission_top(){return mission()&&onTop();}
 static bool live(){return mission()&&now_ns()-lastField<500000000ull&&onTop();}
+static int lim[4];     // the map's own limits
 OVERRIDE(5823c){uint32_t v=A0+108;int w,h;lastField=now_ns();
   static uint64_t zt=0;uint64_t zn=now_ns();float zd=std::min(50e6f,(float)(zn-zt))/16.67e6f;zt=zn;
   if(g_zoom!=g_zoom_want){g_zoom+=(g_zoom_want-g_zoom)*(1-powf(.7f,zd));if(fabsf(g_zoom-g_zoom_want)<.004f)g_zoom=g_zoom_want;}
   // PC: let the camera go a little past the map's edges, so that things in the corners are easy to click and not stuck under a panel
-  static uint32_t lv=0;static int lim[4],pad[4];bool land=landscape(c);{bool ours=lv==v;for(int i=0;i<4&&ours;i++)ours=S32(v+16+4*i)==pad[i];if(!ours)for(int i=0;i<4;i++)lim[i]=S32(v+16+4*i);lv=v;}
+  static uint32_t lv=0;static int pad[4];bool land=landscape(c);{bool ours=lv==v;for(int i=0;i<4&&ours;i++)ours=S32(v+16+4*i)==pad[i];if(!ours)for(int i=0;i<4;i++)lim[i]=S32(v+16+4*i);lv=v;}
   fieldSize(c,w,h,false);{int ps=g_pc?panelSize():0;float mx=g_pc?ps+16.f:0,my=g_pc?(land?64.f:ps+16.f):0;float m=std::min((lim[2]-lim[0])/(w-mx),(lim[3]-lim[1])/(h-my/2));if(g_zoom>1&&m>0&&g_zoom>m)g_zoom=std::max(1.f,m); // never past the edges of the map
     int qx=(int)ceilf(mx*g_zoom),qy=(int)ceilf(my*g_zoom);pad[0]=lim[0]-qx;pad[1]=lim[1]-qy;pad[2]=lim[2]+qx;pad[3]=lim[3]+qy;for(int i=0;i<4;i++)W32(v+16+4*i,pad[i]);}
   fieldSize(c,w,h);int r[8];for(int i=0;i<8;i++)r[i]=S32(v+4*i);
@@ -115,13 +118,17 @@ OVERRIDE(c885c){if(c->r[14]!=0x71f9c||(g_zoom==1&&!g_pc)){g_c885c(c);return;}
   gl_world_begin(panelR[0],panelR[1],panelR[2]-panelR[0],panelR[3]-panelR[1],g_zoom);
   A1=A2;g_c885c(c);gl_scale(1/g_zoom);A0=f2u_(dx);A1=f2u_(dy);A2=0;h_glTranslatef(c);}
 OVERRIDE(9b2b8){if(c->r[14]==0x71fd0&&g_zoom!=1){uint32_t r=A0;int zw,zh;fieldSize(c,zw,zh);W32(r+8,S32(r)+zw);W32(r+12,S32(r+4)+zh);}g_9b2b8(c);}
+bool ui_picture(int n,int x,int y,int w,int h,int ow,int oh,std::vector<uint8_t>&out);void gl_edge_art(int which,const uint8_t*px,int w,int h);void gl_edge(float x,float y,float w,float h,float mw,float mh);
 // projectiles, explosions, smoke: a separate renderer that gets {visible map, panel corner, angle, panel centre} and takes
 // corner + visible size for the screen size, true only for a square panel. Hand it numbers for which its sums come out right.
 OVERRIDE(c0800){uint32_t v=A0,p=A1,ang=A2;memcpy(G+0x10d794,G+v,16);int zw,zh;fieldSize(c,zw,zh);int cx=(S32(p)+S32(p+8))/2,cy=(S32(p+4)+S32(p+12))/2,tx=cx-zw/2,ty=cy-zh/2;
   uint32_t sp=c->r[13]-64;W32(sp,R32(v));W32(sp+4,R32(v+4));W32(sp+8,S32(v)+g_lw-tx);W32(sp+12,S32(v+4)+g_lh-ty);W32(sp+16,tx);W32(sp+20,ty);W32(sp+24,ang);W32(sp+28,cx);W32(sp+32,cy);
   uint32_t o=R32(0x10b7ac);CPU sv=*c;c->r[13]=sp-64;call(c,R32(R32(o)+0x1c),{o,sp});*c=sv;}
 extern "C" void g_c0890(CPU*);float g_fxscale=0; // gl.cpp shrinks right after the renderer's own rotation
-OVERRIDE(c0890){g_fxscale=1/g_zoom;g_c0890(c);g_fxscale=0;gl_world_end();}
+OVERRIDE(c0890){g_fxscale=1/g_zoom;g_c0890(c);g_fxscale=0;
+  if(g_pc&&mission()){static bool art=false;if(!art){art=true;std::vector<uint8_t> b;if(ui_picture(6,0,0,480,480,512,512,b)){for(size_t i=0;i<b.size();i+=4){float g=(b[i]*.3f+b[i+1]*.59f+b[i+2]*.11f);static const float T[3]={17,27,36};for(int k=0;k<3;k++)b[i+k]=(uint8_t)std::min(255.f,T[k]*.62f+(b[i+k]*.4f+g*.6f)*.38f);b[i+3]=255;}gl_edge_art(0,b.data(),512,512);}if(ui_picture(136,0,128,11,160,16,256,b))gl_edge_art(1,b.data(),16,256);}
+    uint32_t v=mission()+160;if(lim[2]>lim[0]&&lim[3]>lim[1])gl_edge((float)(S32(v)-lim[0]),(float)(S32(v+4)-lim[1]),(float)(S32(v+8)-S32(v)),(float)(S32(v+12)-S32(v+4)),(float)(lim[2]-lim[0]),(float)(lim[3]-lim[1]));}
+  gl_world_end();}
 // touch on the battlefield -> map position
 static void viewCentre(uint32_t v,float&x,float&y){x=(S32(v)+S32(v+8))/2.f;y=(S32(v+4)+S32(v+12))/2.f;}
 extern "C" void g_561fc(CPU*);
@@ -153,7 +160,7 @@ void dialog_touch(float&x,float&y){uint32_t l=speech();if(!l||y<hud()||R32(l+12)
 static uint32_t command(const char*name,uint32_t&state,uint32_t&ui){uint32_t m=mission();if(!m||!live())return 0;state=R32(m+0x12a68);if(!state)return 0;uint32_t vt=R32(state);if(vt<0xf7000||vt>0xfc000||R32(vt+8)!=0x57778)return 0;
   ui=R32(state+0x30);uint32_t head=R32(ui+0x2d70);for(uint32_t n=R32(head);n!=head;n=R32(n)){uint32_t e=R32(n+0x88);if(R32(n+0x8c)==1&&e&&R32(e+0x28)&&!strcmp(gs(R32(e+0x28)),name))return R8(e+0x24)?0:e;}return 0;} // +0x24: hidden, e.g. not introduced yet in this mission
 bool cmd_available(CPU*c,const char*name){uint32_t s,u;return command(name,s,u)&&!talking(c);}
-bool cmd_press(CPU*c,const char*name){uint32_t s,u,e=command(name,s,u);if(!e||talking(c))return false;call(c,0x57778,{s,u,e});return true;}
+bool cmd_press(CPU*c,const char*name){uint32_t s,u,e=command(name,s,u);if(!e||talking(c))return false;if(!strcmp(name,"Action"))flagKind=CUR_ACTION;else if(!strcmp(name,"Defend"))flagKind=CUR_DEFEND;call(c,0x57778,{s,u,e});return true;}
 // ---- PC panels. The game draws and hit-tests its four panels from a list. Draw the field first, then the small ones on top,
 // each through an extra projection that shrinks it into its corner; the mouse goes the opposite way in panel_touch().
 extern "C" void g_71b6c(CPU*);extern "C" void g_71c1c(CPU*);extern "C" void g_596a4(CPU*);extern "C" void g_59aa8(CPU*);
@@ -190,3 +197,21 @@ bool panel_touch(int phase,float&x,float&y){static int on=-1;static bool drop=fa
 // Escape: move the pause slider to its other end, as a finished swipe would
 bool pause_key(CPU*c){uint32_t m=mission();if(!m||!live()||(!paused()&&R8(m+0x2f15)) /* the game locks the swipe while this is set */)return false;uint32_t s=m+0x5d18,e=R32(s+8)==R32(s+12)?R32(s+16):R32(s+12);W32(s+8,e);call(c,0xbbbb4,{s});if(g_verbose)logf_("pause %d",(int)paused());return true;}
 void dbg_info(){uint32_t m=mission(),ui=m+0x2f0c+36;logf_("mission %x state %d net %d end %d t %d paused %d done %d result %d",m,R32(0x103b54),R8(0x103b6a),m?R8(m+0x1292c):0,m?R32(m+0x12934):0,paused(),m?R8(m+0x14):0,R32(0x1040d8));if(!m)return;{int k=0;for(uint32_t n=R32(0xff3f8+0x24);n&&n!=0xff3f8+0x20&&k<9;n=R32(n+4),k++)logf_(" screen %x vt %x",n-4,R32(n-4));}uint32_t head=R32(ui+0x2d70);int k=0;for(uint32_t n=R32(head);n&&n!=head&&k<60;n=R32(n),k++){uint32_t e=R32(n+0x88);if(e&&!R8(e+0x24))logf_("  vis %s",gs(R32(e+0x28)));}}
+
+// ---------------------------------------------------------------- what is under the mouse
+void gl_where(float x,float y,float&bx,float&by);
+struct Hot{float x0,y0,x1,y1;uint32_t b,top;};static std::vector<Hot> hot,hotNext;
+extern "C" void g_bb0e0(CPU*);OVERRIDE(bb0e0){if(g_pc){uint32_t b=A0;if(R8(b+0x34)&&R32(b+0x28)){const char*n=gs(R32(b+0x28));if(!strcmp(n,"Action"))flagKind=CUR_ACTION;else if(!strcmp(n,"Defend"))flagKind=CUR_DEFEND;}Hot h;gl_where((float)S32(b+4),(float)S32(b+8),h.x0,h.y0);gl_where((float)S32(b+12),(float)S32(b+16),h.x1,h.y1);if(h.x0>h.x1)std::swap(h.x0,h.x1);if(h.y0>h.y1)std::swap(h.y0,h.y1);h.b=b;h.top=0;if(!R8(b+0x24))hotNext.push_back(h);}g_bb0e0(c);}
+void hover_frame(){hot.swap(hotNext);hotNext.clear();}
+// bx,by on the game's own screen, wx,wy from the window's corner, both in game units
+int hover(CPU*c,float bx,float by,float wx,float wy){if(hot.empty()&&!live())return CUR_ARROW;bool l=live();std::string top;if(!hot.empty()){Win*w=winof(R32(hot.back().b+0x30));if(w)top=w->name;}
+  int panel=-1;if(l){for(int i=2;i>=0&&panel<0;i--){if(i==2&&!paused())continue;Place r=place(i);bool in=bx>=r.x&&by>=r.y&&bx<r.x+r.w*r.s&&by<r.y+r.h*r.s;if(i==0&&in)in=landscape_?bx>=g_lw-r.cut:by<r.cut;if(in)panel=i;}}
+  for(size_t i=hot.size();i--;){auto&h=hot[i];Win*w=winof(R32(h.b+0x30));const std::string nm=w?w->name:"";if(l?paused()&&nm.compare(0,10,"PausePanel"):nm!=top)continue;if(l&&panel>=0&&w&&nm.compare(0,10,"PausePanel")&&nm!="InfoPanel")continue;if(bx>=h.x0&&bx<h.x1&&by>=h.y0&&by<h.y1)return CUR_HAND;}
+  if(!l||paused()||talking(c))return CUR_ARROW;if(panel>=0)return panel==1?CUR_MOVE:CUR_ARROW;
+  uint32_t m=mission(),st=R32(m+0x12a68),vt=st?R32(st):0;if(vt==0xf8a64)return flagKind;if(vt==0xf89f4&&R8(st+0x38))return CUR_ENEMY;if(vt<0xf7000||vt>0xfc000)return CUR_ARROW;
+  uint32_t v=m+160;float W=g_lh,H=g_lw,cx,cy;if(!landscape_)std::swap(W,H);viewCentre(v,cx,cy);int X=(int)lrintf(cx+(wx-W/2)*g_zoom),Y=(int)lrintf(cy+(wy-H/2)*g_zoom);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return CUR_ARROW;
+  static uint32_t t=0;if(!t)t=gmalloc(32);call(c,0x5602c,{st,(uint32_t)X,(uint32_t)Y,t});uint32_t me=call(c,0x41c54,{}),u=R32(t),b=R32(t+8),d=R32(t+16),p=R32(t+24),own=u?R32(u+780):b?R32(b+48):p?R32(p+40):0;
+  if(!u&&!b&&!p&&!d)return CUR_ARROW;if(own==me)return p&&!u&&!b?CUR_BUILD:CUR_HAND;if(own&&(u||b)&&call(c,0x49158,{me,own})==1)return CUR_ENEMY;return CUR_LOOK;}
+void dbg_hover(CPU*c,float bx,float by,float wx,float wy){for(auto&h:hot){Win*w=winof(R32(h.b+0x30));logf_("hot %.0f,%.0f-%.0f,%.0f %s win %s press %d c %d %s",h.x0,h.y0,h.x1,h.y1,R32(h.b+0x28)?gs(R32(h.b+0x28)):"?",w?w->name.c_str():"?",R8(h.b+0x34),(int16_t)R16(h.b+44),bx>=h.x0&&bx<h.x1&&by>=h.y0&&by<h.y1?"<== MOUSE":"");}
+  uint32_t m=mission();if(!m)return;uint32_t st=R32(m+0x12a68);logf_("state %x vt %x sel vt %x +14 %x",st,st?R32(st):0,R32(R32(st+4)),R32(R32(R32(st+4))+0x14));uint32_t v=m+160;float W=g_lh,H=g_lw;if(!landscape(c))std::swap(W,H);float cx,cy;viewCentre(v,cx,cy);int X=(int)(cx+(wx-W/2)*g_zoom),Y=(int)(cy+(wy-H/2)*g_zoom);static uint32_t t=0;if(!t)t=gmalloc(32);call(c,0x5602c,{st,(uint32_t)X,(uint32_t)Y,t});uint32_t me=call(c,0x41c54,{});logf_("map %d,%d -> %x %x %x %x me %x",X,Y,R32(t),R32(t+8),R32(t+16),R32(t+24),me);{uint32_t ww=R32(0x103948);logf_("players %x %x",call(c,0x4933c,{ww+292,0}),call(c,0x4933c,{ww+292,1}));}
+  uint32_t P[8];uint32_t w=R32(0x103948);for(int i=0;i<4;i++)P[i]=call(c,0x4933c,{w+292,(uint32_t)i});for(int k=0;k<4;k++){uint32_t o=R32(t+8*k);if(!o)continue;std::string q;for(int a=0;a<1200;a+=4)for(int i=0;i<4;i++)if(P[i]&&R32(o+a)==P[i])q+=" +"+std::to_string(a)+"=P"+std::to_string(i);logf_("obj %d vt %x owners%s can %d",k,R32(o),q.c_str(),(int)call(c,R32(R32(R32(st+4))+0x14),{R32(st+4),t}));}}

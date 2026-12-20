@@ -12,7 +12,7 @@ ignored by git and are never put in the builds; each player supplies their own c
 3. Download `Robocalypse-Windows` and `Robocalypse-Android`.
 
 ## Play on Windows
-Put `Robocalypse.ipa` and `music.pak` next to `Robocalypse.exe`. F11 = full screen, F10 = switch between landscape and portrait.
+Put `Robocalypse.ipa` and `music.pak` next to `Robocalypse.exe`. F11 (or Alt+Enter) = full screen, F10 = switch between landscape and portrait.
 
 PC controls in a mission:
 
@@ -21,6 +21,7 @@ PC controls in a mission:
 | W A S D or arrow keys | move the camera |
 | drag with the middle mouse button | move the camera |
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
+| F9 | let the mouse leave the window / keep it inside |
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
 | Z | Action (attack) flag, then click where |
 | X | Defend flag, then click where |
@@ -28,6 +29,10 @@ PC controls in a mission:
 | Esc | pause menu, and back |
 
 The unit panel (top right) and the map (bottom left) lie on top of the battlefield, and the camera can go a little past the map edges; `panels=` in `robocalypse.ini` sets their size.
+The game draws its own pointer, which shows what a click would do: a hand on buttons and your own things, a wrench on your empty pads, an eye on things you can only look at,
+a crosshair on enemies, the arrow or shield while you place Action or Defend, four arrows on the map. The mouse stays inside the window while the game is in front (Alt+Tab frees it).
+`cursor=windows` and `lockmouse=0` in `robocalypse.ini` turn these off.
+
 Saves are in the `save` folder. Settings are in `robocalypse.ini`.
 
 ## Play on Android (64-bit, Android 5+)

@@ -8,7 +8,7 @@
 #include <atomic>
 #include <thread>
 #include <stdlib.h>
-void gl_pvrtc(const uint8_t*src,uint32_t len,int w,int h,bool two,std::vector<uint8_t>&out);void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,float x1,float y1);
+void gl_pvrtc(const uint8_t*src,uint32_t len,int w,int h,bool two,std::vector<uint8_t>&out);void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,float x1,float y1,int which=0);
 static const std::string DB="/data/db/";
 static std::vector<BoardRow> board;bool paused();bool mission_top();extern bool g_pc;
 struct Img{int w=0,h=0;std::vector<uint8_t> p;};
@@ -18,6 +18,8 @@ static Img decode(const std::vector<uint8_t>&b){Img m;uint32_t hd=u4(b,0),f=u4(b
   for(size_t i=0;i<(size_t)w*h&&hd+2*i+1<b.size();i++){uint32_t v=b[hd+2*i]|b[hd+2*i+1]<<8;uint8_t*o=&m.p[4*i];if(f==0x10){o[0]=(uint8_t)((v>>12)*17);o[1]=(uint8_t)((v>>8&15)*17);o[2]=(uint8_t)((v>>4&15)*17);o[3]=(uint8_t)((v&15)*17);}else{auto x=[](uint32_t q){return (uint8_t)(q<<3|q>>2);};o[0]=x(v>>11);o[1]=x(v>>6&31);o[2]=x(v>>1&31);o[3]=v&1?255:0;}}return m;}
 static const Img&art(const std::string&file){static std::map<std::string,Img> all;auto i=all.find(file);if(i!=all.end())return i->second;std::vector<uint8_t> b;Img m;if(vfs_read(APPDIR+file,b))m=decode(b);return all[file]=m;}
 static const Img&ui(int n){return art(DB+"ui/pvr/"+std::to_string(n)+".pvr");}
+bool ui_picture(int n,int x,int y,int w,int h,int ow,int oh,std::vector<uint8_t>&out){const Img&m=ui(n);if(m.w<x+w||m.h<y+h||ow<1||oh<1)return false;out.assign((size_t)ow*oh*4,0);
+  for(int Y=0;Y<oh;Y++)for(int X=0;X<ow;X++){float c[4]={0,0,0,0};int n2=0;int a0=x+X*w/ow,a1=std::max(a0+1,x+(X+1)*w/ow),b0=y+Y*h/oh,b1=std::max(b0+1,y+(Y+1)*h/oh);for(int b=b0;b<b1;b++)for(int a=a0;a<a1;a++){const uint8_t*p=&m.p[4*((size_t)b*m.w+a)];for(int k=0;k<3;k++)c[k]+=p[k]*p[3]/255.f;c[3]+=p[3];n2++;}uint8_t*o=&out[4*((size_t)Y*ow+X)];if(c[3]>0)for(int k=0;k<3;k++)o[k]=(uint8_t)std::min(255.f,c[k]*255/c[3]);o[3]=(uint8_t)(c[3]/n2);}return true;}
 struct R4{float x,y,w,h;bool has(float X,float Y)const{return X>=x&&Y>=y&&X<x+w&&Y<y+h;}};
 // ---------------------------------------------------------------- canvas; everything is given in units, S pixels each
 static std::vector<uint8_t> cv;static int cw=0,ch=0;static float S=1,W=480,H=320;
@@ -140,6 +142,7 @@ static void act(int id){auto&L=match::lobby();if(id==0)return;
 static void press(int id){if(id>0&&!(id==B_DONE||(id==B_BACK&&(screen==MODE||screen==RESULTS))))clickNow=true; /* those press a button of the game, which clicks by itself */int was=pick;act(id);if(pick!=was||(id>=B_SLOT&&id<B_SWATCH)){popId=-1;popG=0;}}
 static void settle(){int p=pend;pend=-1;if(p>=0&&pendOn==screen)press(p);}
 static int whatsAt(float x,float y){int at=-1;float best=1e9f;for(auto&b:btns)if(b.r.has(x,y)){if(b.id>=B_PLACE){float dx=x-b.r.x-b.r.w/2,dy=y-b.r.y-b.r.h/2,d=dx*dx+dy*dy;if(d>=best)continue;best=d;}at=b.id;}return at;}
+int ui_hover(float fx,float fy){if(dragging)return 2;int at=whatsAt(fx*W,fy*H);if(at>=B_PLACE&&match::role()==match::HOST){int q[8];match::places(match::lobby(),q);for(int i=0;i<8;i++)if(q[i]==at-B_PLACE)return 2;}return at>0&&at!=B_CLOSE?1:0;} // 1: something to press, 2: something to drag
 static void dragEnd(){dragging=false;dragSlot=dragFrom=-1;}
 void ui_touch(int ph,float fx,float fy){if(ph==0)settle();float x=fx*W,y=fy*H;int at=whatsAt(x,y);
   if(ph==0){dragEnd();if(at>=B_PLACE){int q[8];match::places(match::lobby(),q);for(int i=0;i<8;i++)if(q[i]==at-B_PLACE&&(match::role()==match::HOST||i==match::lobby().mine)){dragSlot=i;dragFrom=q[i];downX=x;downY=y;}}}
