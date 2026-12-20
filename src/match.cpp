@@ -88,6 +88,7 @@ static void endmatch(){run=local=live=flag=clock_=false;solo=false;turns.clear()
 void host(){leave();newid();note.clear();R=HOST;L=Lobby();L.map=1;L.seed=me%999983+1;
 #ifdef ROBO_TEST
   if(getenv("ROBO_SEED"))L.seed=(uint32_t)atoi(getenv("ROBO_SEED"));
+  if(getenv("ROBO_MAP"))L.map=atoi(getenv("ROBO_MAP"));
 #endif
  setslot(0,1,myname(),0);L.mine=0;if(!opens(PORT)){opens(0);note="Another program uses the network port, others cannot join";}}
 void search(){leave();newid();R=NONE;F.clear();if(!opens(PORT))opens(0);sentAt=0;} // the same port on both sides: a message we sent to somebody lets their answer through our firewall

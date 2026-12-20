@@ -9,7 +9,7 @@ static uint32_t openaf(std::vector<uint8_t>&b){if(b.size()<8||be4(&b[0])!=0x6361
     if(t==0x64617461){if(n==~0ull||p+n>b.size())n=b.size()-p;a->off=p+4;a->np=(n-4)/a->bpp;}p+=(size_t)n;}
   if(!ok||!a->off){delete a;return 0;}a->d.swap(b);std::lock_guard<std::mutex> l(am);uint32_t id=nid++;afs[id]=a;return id;}
 static AF*AFL(uint32_t i){std::lock_guard<std::mutex> l(am);auto x=afs.find(i);return x==afs.end()?nullptr:x->second;}
-H(h_AudioFileOpenURL){std::string p=str_of(A0);std::vector<uint8_t> b;uint32_t id=0;if(vfs_read(p,b))id=openaf(b);if(!id)logf_("audio: cannot play %s (compressed AAC needs the converted music pack)",p.c_str());W32(A3,id);RET(id?0:0x7479703f);}
+H(h_AudioFileOpenURL){std::string p=str_of(A0);if(p.find("/music/")!=std::string::npos)logf_("music: %s",p.substr(p.rfind('/')+1).c_str());std::vector<uint8_t> b;uint32_t id=0;if(vfs_read(p,b))id=openaf(b);if(!id)logf_("audio: cannot play %s (compressed AAC needs the converted music pack)",p.c_str());W32(A3,id);RET(id?0:0x7479703f);}
 H(h_AudioFileOpenWithCallbacks){uint32_t cd=A0,out=arg(c,6);std::vector<uint8_t> b(G+R32(cd),G+R32(cd)+R32(cd+4));uint32_t id=openaf(b);W32(out,id);RET(id?0:0x7479703f);}
 H(h_AudioFileClose){std::lock_guard<std::mutex> l(am);auto i=afs.find(A0);if(i!=afs.end()){delete i->second;afs.erase(i);}RET(0);}
 H(h_AudioFileGetPropertyInfo){if(A2)W32(A2,0);if(A3)W32(A3,0);RET(0);}

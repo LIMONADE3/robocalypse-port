@@ -4730,6 +4730,8 @@ int k_20d7c(CPU*);
 int k_20f48(CPU*);
 int k_212fc(CPU*);
 int k_21374(CPU*);
+int k_219f8(CPU*);
+int k_273a8(CPU*);
 int k_41df8(CPU*);
 int k_49558(CPU*);
 int k_495b8(CPU*);

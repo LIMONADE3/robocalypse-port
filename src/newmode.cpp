@@ -1,3 +1,4 @@
+#include <set>
 // "New" mode inside the game: sixteen players and colours, big random maps, unit limits that grow with every flag.
 #include "rt.h"
 #include "mapgen.h"
@@ -17,7 +18,7 @@ const char*const COLORNAME[MAXP]={"Green","Red","Yellow","Blue","Orange","Brown"
 const char*const FLAGFILE[MAXP]={"CP_Green","CP_Red","CP_Yellow","CP_Blue","CP_Oran","CP_Brow","CP_Teal","CP_Purp","CP_Toxi","CP_Blac","CP_Pink","CP_Whit","CP_Skyb","CP_Fore","CP_Sand","CP_Indi"};
 static const uint32_t BLDRGB[MAXP]={0,0,0,0,0x0a64e6,0x1c3c64,0x8c9b0f,0xb4328c,0x6eb400,0x2a2626,0x9650dc,0xc8c4c4,0xd2a050,0x285500,0x6496b9,0x8c2832};
 static const int OWN=MAXP-4,BLACK=9; // colours we add to the game's four
-static int ticks=0;
+static int ticks=0;void guards_tick();
 // ---------------------------------------------------------------- art for the new colours
 static uint32_t rd4(const std::vector<uint8_t>&b,size_t o){return b[o]|b[o+1]<<8|b[o+2]<<16|(uint32_t)b[o+3]<<24;}
 static std::vector<uint8_t> words(std::initializer_list<uint32_t> w){std::vector<uint8_t> o;for(uint32_t v:w)for(int i=0;i<4;i++)o.push_back((uint8_t)(v>>(8*i)));return o;}
@@ -82,6 +83,11 @@ static void colorart(int col){static uint32_t have=0;if(col<4||col>=MAXP||have>>
 // palettes 6..17 are ours: the material table of every picture moves to a place with room for them
 // the level memory is one 4 MB block: make it roomier
 OVERRIDE(aed4c){uint32_t o=R32(A0+4),n=64u<<20,p=call(c,R32(R32(o)),{o,n,4});call(c,0x6bf8,{0xff3a4,p,n});W32(0xfcc38,0xff3a0);W32(0xfcc3c,0xff3a4+16);RET(0xff3a4);}
+// the areas around the flags: a list with 64 places inside another object. Wide maps for many players have 80
+PATCH(273d4,e3520040,e3520c02)
+// a computer player looks for the nearest area that is not its own: room on the stack for 64 distances, now 512
+PATCH(260e0,e24ddf46,e24dde84)
+HOOK(273a8,273a8){static uint32_t b=0;const uint32_t N=512,Z=44;if(!b)b=gmalloc(N*Z);memset(G+b,0,N*Z);uint32_t o=c->r[9];W32(o+0xb0c,b);W32(o+0xb10,b);W32(o+0xb14,b+N*Z);return 0;}
 // resource deposits: 32 in the original, building pads: 64. Anything beyond was on the picture but did not exist. Now 512 of each
 PATCH(3ec18,e281c020,e281cc02)
 PATCH(3ec2c,e3a01d1a,e3a01c68)
@@ -90,6 +96,19 @@ PATCH(3ee18,e28e1040,e28e1c02)
 PATCH(3ee2c,e3a01c13,e3a01c98)
 PATCH(3ee7c,e2819c13,e2819c98)
 // units and buildings on the map: 63 and 30 in the original
+// whoever uncovers the map has a place in a list of its own: robots and buildings built once it was full saw nothing
+extern "C" void g_c1298(CPU*);OVERRIDE(c1298){uint32_t n=R32(c->r[13]);if(g_new.on&&n<1600)W32(c->r[13],1600);
+#ifdef ROBO_TEST
+  if(getenv("ROBO_VIEWERS"))W32(c->r[13],atoi(getenv("ROBO_VIEWERS")));
+#endif
+  g_c1298(c);}
+extern "C" void g_c1510(CPU*);OVERRIDE(c1510){
+#ifdef ROBO_TEST
+  static int full=0,given=0,top=0;uint32_t o=A0;g_c1510(c);int used=0;for(uint32_t p=R32(o+0x10);p&&used<5000;p=R32(p+0xc))used++;given++;if((int16_t)A0==-1&&full++%50==0)logf_("viewers: none left for a newcomer (%d times, %d in use)",full,used);if(used>=top+25){top=used;logf_("viewers: %d in use of %u",used,R32(o+4));}
+#else
+  g_c1510(c);
+#endif
+}
 extern "C" void g_41cd0(CPU*);OVERRIDE(41cd0){if(g_new.on){W32(c->r[13],1000);W32(c->r[13]+4,520);}g_41cd0(c);}
 extern "C" void g_c5968(CPU*);OVERRIDE(c5968){uint32_t mgr=A0;W32(c->r[13]+4,3000);W32(c->r[13]+8,600);std::string dir=gs(A2);bool units=dir.find("wiianimsetstex")!=std::string::npos,mini=dir.find("minimapelems")!=std::string::npos;if(units||mini)for(int i=4;i<MAXP;i++)colorart(i);g_c5968(c);
   if(!units&&!mini)return;uint32_t tab=R32(mgr+0x54),n=R32(mgr+0x58);int cnt=0;for(uint32_t b=0;b<n;b++)for(uint32_t p=R32(tab+4*b);p;p=R32(p)){uint32_t d=R32(p+8);if(!d)continue;uint32_t h=gmalloc(12+2*OWN);memset(G+h,0,12+2*OWN);memcpy(G+h,G+d,12);int16_t m0=(int16_t)R16(d);
@@ -144,7 +163,7 @@ extern "C" void g_d500(CPU*);OVERRIDE(d500){uint32_t o=A0;g_d500(c);if(!g_new.on
 // unit limits: the same start, six more with every further flag, nothing on top of that
 HOOK(212fc,212fc){if(!g_new.on)return 0;uint32_t sp=c->r[13],h=R32(sp+0xa0),world=R32(sp+0x50),par=R32(h+0x30);int n=(int)R32(sp+0x9c);
   for(int i=0;i<n;i++){uint32_t pl=call(c,0x4933c,{world,(uint32_t)i}),q=par+32*i;int start=(int)R32(q)+2;call(c,0x49294,{pl,(uint32_t)(start-6)});call(c,0x4928c,{pl,30000});W32(pl+0x270,R32(q+24));}
-  W32(h+0x30,par+0x80);return 0;}
+  W32(h+0x30,par+32*(MAXP-4));return 0;} // (the battle's two pieces of music are among it)
 // units that do not count against the limit, per player: four counters on the stack in the original
 HOOK(54918,54990){if(!g_new.on)return 0;int n[MAXP]={};for(uint32_t u=R32(c->r[5]+0x2c);u;u=R32(u+0x388))if(!R32(u+0x2f0)&&!R32(u+0x308)){int p=(int16_t)R16(call(c,0x4fdc0,{u+700})+0x178);if(p>=0&&p<MAXP)n[p]++;}for(int i=0;i<(int)R32(c->r[6]);i++)call(c,0x492dc,{call(c,0x4933c,{c->r[6],(uint32_t)i}),(uint32_t)n[i&15]});return 1;}
 HOOK(49558,49558){if(g_new.on)c->r[2]=c->r[3]*6;return 0;}
@@ -219,7 +238,11 @@ extern "C" void g_af338(CPU*);OVERRIDE(af338){if(g_new.on&&R32(0x103948)){A1=A1*
   static int sp=-1;if(sp<0){const char*e=getenv("ROBO_SPEED");sp=e?atoi(e):1;}A1*=(uint32_t)sp;
 #endif
   }g_af338(c);}
-extern "C" void g_381c4(CPU*);OVERRIDE(381c4){g_381c4(c);if(!g_new.on)return;ticks++;if(g_verbose&&ticks%900==0){uint32_t w=R32(0x103948);std::string t;if(w)for(int i=0;i<g_new.n;i++){uint32_t p=call(c,0x4933c,{w+292,(uint32_t)i});char b[64];snprintf(b,64," %d:%d/%d f%d S%d B%d g%d/%d",i,(int16_t)R16(p),(int16_t)R16(p+4)*6+(int16_t)R16(p+6),(int16_t)R16(p+4),R32(p+288),R32(p+292),newmode_stat(i,14),newmode_stat(i,15));t+=b;}logf_("tick %d%s",ticks,t.c_str());}}
+extern "C" void g_381c4(CPU*);OVERRIDE(381c4){g_381c4(c);if(!g_new.on)return;ticks++;
+#ifdef ROBO_TEST
+  guards_tick();
+#endif
+ if(g_verbose&&ticks%900==0){uint32_t w=R32(0x103948);std::string t;if(w)for(int i=0;i<g_new.n;i++){uint32_t p=call(c,0x4933c,{w+292,(uint32_t)i});char b[64];snprintf(b,64," %d:%d/%d f%d S%d B%d g%d/%d",i,(int16_t)R16(p),(int16_t)R16(p+4)*6+(int16_t)R16(p+6),(int16_t)R16(p+4),R32(p+288),R32(p+292),newmode_stat(i,14),newmode_stat(i,15));t+=b;}logf_("tick %d%s",ticks,t.c_str());}}
 // ---------------------------------------------------------------- the list of players shown while paused: the original has four rows, ui_draw() shows ours
 extern "C" void g_8f9f0(CPU*);OVERRIDE(8f9f0){uint32_t o=A0;g_8f9f0(c);if(!g_new.on)return;uint32_t head=R32(o+0x2d94);int k=0;for(uint32_t n=R32(head);n&&n!=head&&k<200;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e||!R32(e+0x28))continue;if(strcmp(gs(R32(e+0x28)),"BG"))W8(e+0x24,1);}}
 std::vector<BoardRow> newmode_board(CPU*c){std::vector<BoardRow> v;uint32_t w=R32(0x103948);if(!g_new.on||!w)return v;uint32_t won,lost;outcome(c,won,lost,true);for(int i=0;i<g_new.n;i++){uint32_t p=call(c,0x4933c,{w+292,(uint32_t)i});BoardRow r;r.slot=i;r.units=(int16_t)R16(p)-(int16_t)R16(p+8);r.flags=(int16_t)R16(p+4);r.limit=r.flags*6+(int16_t)R16(p+6);r.out=lost>>i&1;v.push_back(r);}return v;}
@@ -227,3 +250,23 @@ std::vector<BoardRow> newmode_board(CPU*c){std::vector<BoardRow> v;uint32_t w=R3
 // ---------------------------------------------------------------- health bars
 // Every unit, building and building site takes one of 128 bars when it appears. On a big map they ran out, and whatever came later had none
 extern "C" void g_bfd24(CPU*);OVERRIDE(bfd24){uint32_t o=A0;g_bfd24(c);const uint32_t N=4096,Z=36;static uint32_t b=0;if(!b)b=gmalloc(N*Z);memset(G+b,0,N*Z);for(uint32_t i=0;i<N;i++){W32(b+i*Z+0x1c,i+1<N?b+(i+1)*Z:0);W32(b+i*Z+0x20,b+i*Z);}W32(o+4,N);W32(o+8,b);W32(o+0xc,b);W32(o+0x14,b+(N-1)*Z);W32(o+0x10,0);}
+
+#ifdef ROBO_TEST
+// ---- tests: every piece of level memory gets a mark behind it, so that writing past an end is noticed
+struct Piece{uint32_t p,n,lr,up;};static std::vector<Piece> pieces;static uint32_t arena=0;
+static void guards(const char*when){for(auto&q:pieces)if(R32(q.p+q.n)!=0x5afe5afe||R32(q.p+q.n+4)!=0x5afe5afe){logf_("OVERFLOW %s: %x size %u from %x / %x",when,q.p,q.n,q.lr,q.up);W32(q.p+q.n,0x5afe5afe);W32(q.p+q.n+4,0x5afe5afe);}}
+void guards_tick(){if(getenv("ROBO_GUARD"))guards("playing");}
+#endif
+extern "C" void g_c478c(CPU*);OVERRIDE(c478c){
+#ifdef ROBO_TEST
+  static const bool on=getenv("ROBO_GUARD");if(!on){g_c478c(c);return;}uint32_t o=A0,n=(A1+3)&~3u,lr=c->r[14],r7=c->r[7],up=r7>0x1000?R32(r7+4):0;if(!pieces.empty()&&o!=arena){pieces.clear();}arena=o;A1=n+8;g_c478c(c);uint32_t p=A0;if(!p)return;size_t k=0;for(auto&q:pieces)if(q.p+q.n+8<=p||q.p>=p+n+8)pieces[k++]=q;pieces.resize(k);pieces.push_back({p,n,lr,up});W32(p+n,0x5afe5afe);W32(p+n+4,0x5afe5afe);
+#else
+  g_c478c(c);
+#endif
+}
+HOOK(219f8,219f8){
+#ifdef ROBO_TEST
+  if(getenv("ROBO_GUARD"))guards("loading");
+#endif
+  return 0;}
+

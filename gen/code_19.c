@@ -1704,7 +1704,8 @@ r[3]=0xfabfcu;
 W32(r[0],r[3]);
 return;
 }
-void f_c1298(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_c1298(CPU*);
+void g_c1298(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-20;W32(t+0,r[4]);W32(t+4,r[5]);W32(t+8,r[6]);W32(t+12,r[7]);W32(t+16,r[14]);r[13]-=20;}
 r[7]=r[13]+0xcu;
 {uint32_t t=r[13]-12;W32(t+0,r[8]);W32(t+4,r[10]);W32(t+8,r[11]);r[13]-=12;}
@@ -1833,6 +1834,7 @@ r[13]=r[7]-0x18u;
 {uint32_t t=r[13];r[13]+=12;r[8]=R32(t+0);r[10]=R32(t+4);r[11]=R32(t+8);}
 {uint32_t t=r[13];r[13]+=20;r[4]=R32(t+0);r[5]=R32(t+4);r[6]=R32(t+8);r[7]=R32(t+12);}return;
 }
+void f_c1298(CPU*c){o_c1298(c);}
 void f_c1494(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[3]=R32(r[13]+0x2cu);
 r[0]=R32(r[13]+0x30u);
@@ -1860,7 +1862,8 @@ r[14]=0xc14f0u;f_d517c(c);
 L_c14f0: r[0]=R32(r[13]+0x1cu);
 goto L_c14b4;
 }
-void f_c1510(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_c1510(CPU*);
+void g_c1510(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[3]=R32(r[0]+0xcu);
 r[2]=r[0];
 {uint32_t x=r[3],y=0x0u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
@@ -1905,6 +1908,7 @@ r[3]=(uint32_t)(int16_t)R16(r[3]);
 if(!Z){goto L_c1584;}
 return;
 }
+void f_c1510(CPU*c){o_c1510(c);}
 void f_c15c4(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[3]=R32(r[0]+0x20u);
 {uint32_t x=r[3],y=0x0u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
@@ -5146,13 +5150,15 @@ void f_c4784(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;
 r[0]=R32(r[0]+0x1cu);
 return;
 }
-void f_c478c(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_c478c(CPU*);
+void g_c478c(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-8;W32(t+0,r[7]);W32(t+4,r[14]);r[13]-=8;}
 r[7]=r[13]+0x0u;
 r[0]=r[0]+0xcu;
 r[14]=0xc479cu;f_c55f0(c);
 {uint32_t t=r[13];r[13]+=8;r[7]=R32(t+0);}return;
 }
+void f_c478c(CPU*c){o_c478c(c);}
 void f_c47a0(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-8;W32(t+0,r[7]);W32(t+4,r[14]);r[13]-=8;}
 r[7]=r[13]+0x0u;
