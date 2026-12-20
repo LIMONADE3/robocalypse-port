@@ -18,7 +18,7 @@ const char*const COLORNAME[MAXP]={"Green","Red","Yellow","Blue","Orange","Brown"
 const char*const FLAGFILE[MAXP]={"CP_Green","CP_Red","CP_Yellow","CP_Blue","CP_Oran","CP_Brow","CP_Teal","CP_Purp","CP_Toxi","CP_Blac","CP_Pink","CP_Whit","CP_Skyb","CP_Fore","CP_Sand","CP_Indi"};
 static const uint32_t BLDRGB[MAXP]={0,0,0,0,0x0a64e6,0x1c3c64,0x8c9b0f,0xb4328c,0x6eb400,0x2a2626,0x9650dc,0xc8c4c4,0xd2a050,0x285500,0x6496b9,0x8c2832};
 // the robots' second colour (arms, tracks, trims), close to the first one like on the game's own four
-static const uint32_t SECOND[MAXP]={0,0,0,0,0x28c8ff,0x5ca0dc,0xe17828,0x9650f5,0x1ef0c8,0x2020be,0xff78b4,0xe19650,0xeb6428,0x28b9a0,0x325fd2,0xff8c96};
+static const uint32_t SECOND[MAXP]={0,0,0,0,0x28c8ff,0x5ca0dc,0xe17828,0x9650f5,0x1ef0c8,0,0xff78b4,0xe19650,0xeb6428,0x28b9a0,0x325fd2,0xff8c96};
 static const int OWN=MAXP-4,BLACK=9; // colours we add to the game's four
 static int ticks=0;void guards_tick();
 // ---------------------------------------------------------------- art for the new colours
@@ -41,7 +41,8 @@ static const char*const EMBLEM[OWN][14]={{".......k......","......k2k.....","...
   {"......kk......",".....k44k.....","....k4433k....","...k443333k...","..kkk4333kkk..","...k443333k...","..k44433333k..",".kkk4433332kkk","..k444333322k.",".k44433333222k","k4443333322222","kkkkkk22kkkkkk",".....k11k.....",".....kkkk....."},
   {".....kkkk.....","....k4433k....","....k4333k....",".kk.k4332k.kk.","k43kk4333kk43k","k43kk4332kk32k","k43kk4333kk32k","k4333433233332","kk433433333322",".kkkk4332kkkk.","....k4333k....","....k4332k....","..kkk4333kkk..",".kkkkkkkkkkkk."},
   {"....kkkkk.....","..kk4443kk....",".k444433k.....",".k44433k...k..","k44433k...k4k.","k4443k...k444k","k4443k....k4k.","k4433k.....k..","k44333k.......","k443333k....k.",".k433333kkkk3k",".k44333333332k","..kk3333322kk.","....kkkkkkk..."}};
-static uint32_t shade(char ch,uint32_t rgb){int c[3]={(int)(rgb&255),(int)(rgb>>8&255),(int)(rgb>>16&255)};for(int&x:c)x=ch=='k'?x*22/100:ch=='1'?x*50/100:ch=='2'?x*78/100:ch=='3'?x+(255-x)*18/100:x+(255-x)*62/100;return (uint32_t)(c[0]>>3<<11|c[1]>>3<<6|c[2]>>3<<1|1);}
+static uint32_t shade(char ch,uint32_t rgb){if(ch=='k'&&rgb==TEAMRGB[9])return 0xffff; // black's star: a white outline
+  int c[3]={(int)(rgb&255),(int)(rgb>>8&255),(int)(rgb>>16&255)};for(int&x:c)x=ch=='k'?x*22/100:ch=='1'?x*50/100:ch=='2'?x*78/100:ch=='3'?x+(255-x)*18/100:x+(255-x)*62/100;return (uint32_t)(c[0]>>3<<11|c[1]>>3<<6|c[2]>>3<<1|1);}
 static std::string PICS(){return std::string(APPDIR)+"/data/db/wiianimsetstex/";}
 static const int FLAGPIC=13,UNITPIC=14,DARKPIC=UNITPIC+OWN; // picture numbers we add; below: where our descriptions start, one for each colour
 static const int M_UNIT=19,M_BLD=M_UNIT+OWN,M_TURRET=M_BLD+OWN,M_SHEET=M_TURRET+OWN,M_FLAG=M_SHEET+OWN;
@@ -79,7 +80,7 @@ static void colorart(int col){static uint32_t have=0;if(col<4||col>=MAXP||have>>
   for(int i=0;i<4;i++)if(!vfs_read(w+"pvr/"+std::to_string(2+i)+".pvr",v[i]))return;
   // builders, soldiers, heavies and medics come painted: repaint where the four versions differ
   // The green robots tell which parts are which: what is green there has the first colour, what is red or orange the second
-  std::vector<uint8_t> o=v[3];for(size_t i=52;i+1<o.size();i+=2){uint32_t p=px5(v[3],i),g=px5(v[0],i);if(p==g&&p==px5(v[1],i)&&p==px5(v[2],i))continue;int gr=g>>11,gg=g>>6&31,gb=g>>1&31;if(gr>gg&&gr-std::min(gg,gb)>=4)p=recolor2(g,SECOND[col]);else p=recolor(p,rgb);o[i]=(uint8_t)p;o[i+1]=(uint8_t)(p>>8);}if(col==BLACK)redeyes(v[3],o);
+  std::vector<uint8_t> o=v[3];for(size_t i=52;i+1<o.size();i+=2){uint32_t p=px5(v[3],i),g=px5(v[0],i);if(p==g&&p==px5(v[1],i)&&p==px5(v[2],i))continue;int gr=g>>11,gg=g>>6&31,gb=g>>1&31;if(col!=BLACK&&gr>gg&&gr-std::min(gg,gb)>=4)p=recolor2(g,SECOND[col]);else p=recolor(p,rgb);o[i]=(uint8_t)p;o[i+1]=(uint8_t)(p>>8);}if(col==BLACK)redeyes(v[3],o);
 #ifdef ROBO_TEST
   if(getenv("ROBO_SHEETS")){FILE*f=fopen(("/tmp/sheet"+std::to_string(col)).c_str(),"wb");fwrite(o.data(),1,o.size(),f);fclose(f);}
 #endif
@@ -277,4 +278,6 @@ HOOK(219f8,219f8){
   if(getenv("ROBO_GUARD"))guards("loading");
 #endif
   return 0;}
+
+
 

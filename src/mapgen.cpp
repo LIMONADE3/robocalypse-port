@@ -118,10 +118,17 @@ bool mapgen(int id,uint32_t seed,int players,int gen,int tries,const std::functi
     // middle of the upper edge past the corner to the middle of the left edge (see mapring)
     struct Room{int kind=0,x0=0,y0=0,x1=0,y1=0;bool has(int x,int y)const{return x>=x0&&y>=y0&&x<=x1&&y<=y1;}}room[4];const auto&RM=ROOM[id];const bool rim=gen==2;
     if(rim){const int cw=std::min(RM.x1-RM.x0+1,W-6),ch=std::min(RM.y1+1,H-10);int nt=B-1;while(nt>0&&(W-cw)/nt<28)nt--;if(nt<B-1&&(H-2-ch)/(B-1-nt)<30&&(W-cw)/(nt+1)>=23)nt++;const int ns=B-1-nt;
-      for(int k=0;k<B;k++){Room&o=room[k];if(k==nt){o.x0=0;o.y0=0;o.x1=cw-1;o.y1=ch-1;base[k]={RM.hx-RM.x0,std::min(RM.hy,6)};continue;}
+      // four to a quarter (13 to 16 players): no corner, two at the top and two at the side, so that every edge has as many as the others
+      if(B==4&&W>=84&&H>=84){const int t=2,n=2;for(int k=0;k<B;k++){Room&o=room[k];if(k<t){int c=W-W*(2*k+1)/(2*t),h=std::min(std::min(19,W/(2*t)),std::min(RM.m-RM.x0+1,c));o.kind=1;o.x0=c-h;o.x1=c+h-1;o.y0=0;o.y1=ch-1;base[k]={c,5};}
+          else{int j=k-t,h=std::min(std::min(17,H/(2*n)),RM.y1-1),c=std::max(H*(2*j+1)/(2*n),ch+h);c=std::min(c,H-3-h);o.kind=2;o.x0=0;o.x1=std::min(cw-1,24);o.y0=c-h;o.y1=c+h-1;base[k]={5,c};}}}
+      else for(int k=0;k<B;k++){Room&o=room[k];if(k==nt){o.x0=0;o.y0=0;o.x1=cw-1;o.y1=ch-1;base[k]={RM.hx-RM.x0,std::min(RM.hy,6)};continue;}
         if(k<nt){int u=(W-cw)/nt,c=W-u*k-u/2,h=std::min(std::min(19,u/2),std::min(RM.m-RM.x0+1,c<W-c?c:W-c));o.kind=1;o.x0=c-h;o.x1=c+h-1;o.y0=0;o.y1=ch-1;base[k]={c,5};}
         else{int u=(H-2-ch)/ns,c=ch+u*(k-nt-1)+u/2,h=std::min(std::min(17,u/2),RM.y1-1);o.kind=2;o.x0=0;o.x1=std::min(cw-1,24);o.y0=c-h;o.y1=c+h-1;base[k]={5,c};}}
-      for(int k=0;k<B;k++)dir[k]=1;}
+      for(int k=0;k<B;k++)dir[k]=1;
+#ifdef ROBO_TEST
+      if(getenv("MGV"))for(int k=0;k<B;k++)fprintf(stderr,"W %d H %d cw %d ch %d base %d at %d,%d room %d %d-%d %d-%d\n",W,H,cw,ch,k,base[k].x,base[k].y,room[k].kind,room[k].x0,room[k].x1,room[k].y0,room[k].y1);
+#endif
+      }
     auto bgpatch=[&](int n){for(int k=0;k<n;k++){long long bc=INF;int bp[8]={0};for(int c=0;c<26;c++){int pw=r.in(18,std::min(40,std::min(W,SW)-2)),ph=r.in(16,std::min(34,std::min(H,SH)-4));int x0=r.in(-6,W-pw+6),y0=r.in(0,H-4-ph);int x1=std::min(W-1,x0+pw-1),y1=y0+ph-1;x0=std::max(0,x0);int cw=std::max(4,(x1-x0)/4),ch=std::max(4,(y1-y0)/4);int cx=(x0+x1)/2,cy=(y0+y1)/2;int dx=r.in(-x0,SW-1-x1),dy=r.in(2-y0,SH-3-y1),f=r.in(0,1);
             long long v=G.paste(x0,y0,x1,y1,cx-cw/2,cy-ch/2,cx+cw/2,cy+ch/2,dx,dy,f,false);if(v<bc){bc=v;int t[8]={x0,y0,x1,y1,dx,dy,f,cw|ch<<8};memcpy(bp,t,sizeof t);}}
           if(bc<15000){int cx=(bp[0]+bp[2])/2,cy=(bp[1]+bp[3])/2,cw=bp[7]&255,ch=bp[7]>>8;G.paste(bp[0],bp[1],bp[2],bp[3],cx-cw/2,cy-ch/2,cx+cw/2,cy+ch/2,bp[4],bp[5],bp[6],true);}}};
