@@ -3,6 +3,7 @@
 #include "rt.h"
 #include "lobby.h"
 #include "cursor.h"
+#include <algorithm>
 #include <set>
 // PC: the battlefield fills the whole window; the unit and map panels are shrunk and lie on top of it in the corners (units top right, map bottom left),
 // and the pause panel opens in the middle. On phones the panels keep their own strip, 160 units deep.
