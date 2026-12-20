@@ -69,7 +69,7 @@ OVERRIDE(85ec){if(!g_new.on){g_85ec(c);return;}int p=(int16_t)A0,k=(int)A1;if(p>
 OVERRIDE(85c0){if(!g_new.on){g_85c0(c);return;}int p=(int16_t)A0,k=(int)A1;RET(p>=0&&p<8&&k>=0&&k<24?score[p][k]:0);}
 uint32_t newmode_stat(int p,int k){return score[p&7][k];}
 // the mission is created with our player list
-extern "C" void g_9b484(CPU*);OVERRIDE(9b484){if(!g_new.on){g_9b484(c);return;}ticks=0;call(c,0xc445c,{g_new.seed%1000000+1001});static uint32_t mem=0;if(!mem)mem=gmalloc(128);uint32_t sp=c->r[13];bool ai=false;for(int i=0;i<g_new.n;i++){W32(mem+4*i,(uint32_t)g_new.s[i].team);W32(mem+32+4*i,(uint32_t)g_new.s[i].color);W8(mem+64+i,g_new.s[i].kind==2);ai|=g_new.s[i].kind==2;}
+extern "C" void g_9b484(CPU*);OVERRIDE(9b484){if(!g_new.on){g_9b484(c);return;}ticks=0;call(c,0xc445c,{g_new.seed%1000000+1001});static uint32_t mem=0;if(!mem)mem=gmalloc(128);uint32_t sp=c->r[13];bool ai=false;for(int i=0;i<g_new.n;i++){W32(mem+4*i,(uint32_t)g_new.s[i].side);W32(mem+32+4*i,(uint32_t)g_new.s[i].color);W8(mem+64+i,g_new.s[i].kind==2);ai|=g_new.s[i].kind==2;}
   A2=(uint32_t)g_new.n;A3=mem;W32(sp,mem+32);W32(sp+16,ai);W32(sp+20,mem+64);W32(sp+24,0);g_9b484(c);}
 extern "C" void g_68458(CPU*);OVERRIDE(68458){if(g_new.on)A1=(uint32_t)g_new.local;g_68458(c);}
 // map loader, second half: who owns what. The original counts on its stack, four players at most
@@ -119,6 +119,10 @@ extern "C" void g_46948(CPU*);OVERRIDE(46948){if(!g_new.on){g_46948(c);return;}u
   W32(out,(uint32_t)(p/PW)|(uint32_t)(p%PW)<<16);RET(1);}
 // control points as a way to win are counted for two players only: here the last headquarters standing decides
 extern "C" void g_412d8(CPU*);OVERRIDE(412d8){if(g_new.on)A0=0;g_412d8(c);}
+// who is out and who has won. In the original losing your headquarters ends the game for you; with team mates it goes on until the
+// whole side is beaten, and the whole side wins
+static bool eachAlone=false;extern "C" void g_413c0(CPU*);OVERRIDE(413c0){uint32_t wp=A0,lp=A1;g_413c0(c);if(!g_new.on||eachAlone)return;uint32_t w=R8(wp),l=R8(lp),W=w,X=l;
+  for(int i=0;i<g_new.n;i++)for(int k=0;k<g_new.n;k++)if(g_new.s[i].side==g_new.s[k].side){if(w>>k&1){W|=1u<<i;X&=~(1u<<i);}if(!(l>>k&1))X&=~(1u<<i);}W8(wp,W);W8(lp,X);}
 // ---------------------------------------------------------------- playing together
 static uint32_t aiA=1,aiB=0;extern "C" void g_dde8(CPU*);OVERRIDE(dde8){aiA=A1;aiB=A2;if(g_verbose)logf_("computer player %d (%d,%d)",A0,A1,A2);g_dde8(c);} // gives a player a computer mind
 static uint32_t state(CPU*c){uint32_t h=R32(0x10d7b4),w=R32(0x103948);for(int i=0;i<g_new.n;i++){uint32_t p=call(c,0x4933c,{w+292,(uint32_t)i});for(int k=0;k<5;k++)h=h*31+R16(p+2*k);h=h*31+R32(p+288)+R32(p+292)*7;}return h;}
@@ -155,4 +159,4 @@ extern "C" void g_af338(CPU*);OVERRIDE(af338){if(g_new.on&&R32(0x103948)){A1=A1*
 extern "C" void g_381c4(CPU*);OVERRIDE(381c4){g_381c4(c);if(!g_new.on)return;ticks++;if(g_verbose&&ticks%900==0){uint32_t w=R32(0x103948);std::string t;if(w)for(int i=0;i<g_new.n;i++){uint32_t p=call(c,0x4933c,{w+292,(uint32_t)i});char b[64];snprintf(b,64," %d:%d/%d f%d S%d B%d g%d/%d",i,(int16_t)R16(p),(int16_t)R16(p+4)*6+(int16_t)R16(p+6),(int16_t)R16(p+4),R32(p+288),R32(p+292),newmode_stat(i,14),newmode_stat(i,15));t+=b;}logf_("tick %d%s",ticks,t.c_str());}}
 // ---------------------------------------------------------------- the list of players shown while paused: the original has four rows, ui_draw() shows ours
 extern "C" void g_8f9f0(CPU*);OVERRIDE(8f9f0){uint32_t o=A0;g_8f9f0(c);if(!g_new.on)return;uint32_t head=R32(o+0x2d94);int k=0;for(uint32_t n=R32(head);n&&n!=head&&k<200;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e||!R32(e+0x28))continue;if(strcmp(gs(R32(e+0x28)),"BG"))W8(e+0x24,1);}}
-std::vector<BoardRow> newmode_board(CPU*c){std::vector<BoardRow> v;uint32_t w=R32(0x103948);if(!g_new.on||!w)return v;for(int i=0;i<g_new.n;i++){uint32_t p=call(c,0x4933c,{w+292,(uint32_t)i});BoardRow r;r.slot=i;r.units=(int16_t)R16(p)-(int16_t)R16(p+8);r.flags=(int16_t)R16(p+4);r.limit=r.flags*6+(int16_t)R16(p+6);r.out=call(c,0x41a48,{(uint32_t)i})!=0;v.push_back(r);}return v;}
+std::vector<BoardRow> newmode_board(CPU*c){std::vector<BoardRow> v;uint32_t w=R32(0x103948);if(!g_new.on||!w)return v;eachAlone=true;for(int i=0;i<g_new.n;i++){uint32_t p=call(c,0x4933c,{w+292,(uint32_t)i});BoardRow r;r.slot=i;r.units=(int16_t)R16(p)-(int16_t)R16(p+8);r.flags=(int16_t)R16(p+4);r.limit=r.flags*6+(int16_t)R16(p+6);r.out=call(c,0x41a48,{(uint32_t)i})!=0;v.push_back(r);}eachAlone=false;return v;}

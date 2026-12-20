@@ -18,7 +18,7 @@
 #endif
 int game_main(const std::string&ipa);void gl_quad(int,int,int);void gl_rebind();void gl_raw(const char*);void gl_map(int,int,int,float,float,float&,float&);
 extern std::vector<std::string> g_peers;extern std::string g_bind;extern uint8_t g_mac[6];bool g_active=true;void app_orient(CPU*,int);int app_orientation(CPU*);void app_resized(int,int);
-extern float g_zoom,g_zoom_want;bool cam_ready(CPU*);void dialog_touch(float&,float&);bool panel_touch(int,float&,float&);bool pause_key(CPU*);extern float g_panel;void cam_move(CPU*,float,float);bool cmd_available(CPU*,const char*);bool cmd_press(CPU*,const char*);void gl_fit(int,int,int,float&,float&,float&);
+extern float g_zoom,g_zoom_want;bool cam_ready(CPU*);bool cam_live();extern float g_bubble;void dialog_touch(float&,float&);bool panel_touch(int,float&,float&);bool pause_key(CPU*);extern float g_panel;void cam_move(CPU*,float,float);bool cmd_available(CPU*,const char*);bool cmd_press(CPU*,const char*);void gl_fit(int,int,int,float&,float&,float&);
 #if defined(__ANDROID__)||defined(IOS)
 #define PC false
 #else
@@ -60,7 +60,21 @@ static std::map<int,bool> keys;static bool mid=false;
 static void release(){keys.clear();mid=false;}
 static const char*cmd(int k){return k==SDLK_z?"Action":k==SDLK_x?"Defend":k==SDLK_c?"ClearAll":nullptr;}
 static float units(float&x,float&y){int w,h;SDL_GetWindowSize(W,&w,&h);float s;gl_fit(w,h,ori,x,y,s);return s;}
-static void camera(CPU*c){static uint32_t last=0;uint32_t n=SDL_GetTicks();float dt=std::min(n-last,60u)/1000.f;last=n;if(!cam_ready(c))return;
+// On fast screens the battlefield is drawn again between two of the game's own frames (60 per second), so that the camera moves
+// at the screen's rate. Everything else still advances 60 times per second.
+static float hz(){static float h=60;static uint64_t at=0;if(now_ns()-at>2000000000ull||!at){at=now_ns();SDL_DisplayMode m;int d=SDL_GetWindowDisplayIndex(W);h=d>=0&&!SDL_GetCurrentDisplayMode(d,&m)&&m.refresh_rate>0?(float)m.refresh_rate:60;
+#ifdef ROBO_TEST
+    if(getenv("ROBO_HZ"))h=(float)atof(getenv("ROBO_HZ"));
+#endif
+  }return h;}
+static uint64_t shown=0;bool plat_smooth(uint64_t nextFrame){static uint64_t rest=0;static float avg=0;static bool extra=false;static uint64_t was=0;if(!PC||hz()<70||!cam_live()||ui_active()){extra=false;return false;}
+  // a computer too slow for this keeps to the game's own frames: the battle itself must not slow down
+  if(extra){float q=(shown-was)/1e9f*hz();avg+=(std::min(q,6.f)-avg)*.05f;if(g_verbose){static int n=0;if(++n%100==0)logf_("extra pictures: %.2f screen periods each",avg);}if(avg>std::max(1.6f,.0125f*hz())){if(g_verbose)logf_("too slow for extra pictures: %.2f",avg);rest=now_ns()+20000000000ull;avg=0;extra=false;}}if(now_ns()<rest)return false;uint64_t p=(uint64_t)(1e9/hz()),n=now_ns();
+  static bool own=false;static float quick=1;static uint64_t next=0;if(extra&&!own){quick+=(std::min((shown-was)/(float)p,2.f)-quick)*.03f;if(quick<.6f){own=true;if(g_verbose)logf_("no vertical sync");}} // no vertical sync: keep the pace ourselves
+  if(own){next=next+p<n?n:std::min(next+p,n+p);uint64_t to=std::min(next,nextFrame);if(to>n+1000000)SDL_Delay((Uint32)((to-n)/1000000));while(now_ns()<to){}}
+  was=shown;return extra=now_ns()<nextFrame;} // without vertical sync the pace is ours to keep
+static void camera(CPU*c){static uint64_t last=0;uint64_t n=now_ns();float dt=std::min((n-last)/1e9f,.06f);last=n;{float p=1/hz();if(fabsf(dt-p)<p*.3f)dt=p;} // an even step for every picture
+  if(!cam_ready(c))return;
   auto on=[&](int a,int b){return keys[a]||keys[b];};
   float x=(float)on(SDLK_d,SDLK_RIGHT)-(float)on(SDLK_a,SDLK_LEFT),y=(float)on(SDLK_s,SDLK_DOWN)-(float)on(SDLK_w,SDLK_UP);if(x&&y){x*=.7071f;y*=.7071f;}
   if(x||y)cam_move(c,x*380*dt,y*380*dt);}
@@ -98,7 +112,11 @@ bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);SDL_Event e;while(S
     else if(k.op=="size")SDL_SetWindowSize(W,(int)k.x,(int)k.y);else if(k.op=="raw"){gl_raw(k.a.c_str());logf_("raw %s orient %d",k.a.c_str(),app_orientation(c));}else if(k.op=="shot")shot=k.a;else if(k.op=="quit")quit=true;}
   return !quit;}
 void plat_present(){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);ui_draw(w,h);
-  if(!shot.empty()){gl_dump(shot.c_str(),w,h);logf_("shot %s",shot.c_str());shot.clear();}SDL_GL_SwapWindow(W);gl_rebind();}
+  if(!shot.empty()){gl_dump(shot.c_str(),w,h);logf_("shot %s",shot.c_str());shot.clear();}SDL_GL_SwapWindow(W);
+#ifdef ROBO_TEST
+  if(getenv("ROBO_VSYNC")){uint64_t p=(uint64_t)(1e9/hz()),e=(now_ns()/p+1)*p;while(now_ns()<e){}}
+#endif
+  shown=now_ns();gl_rebind();if(g_verbose){static uint64_t t=0;static int n=0;n++;if(shown-t>5000000000ull){logf_("%.1f pictures per second",n*1e9/(shown-t));t=shown;n=0;}}}
 #if defined(__linux__)&&!defined(__ANDROID__)
 #include <execinfo.h>
 #include <signal.h>
@@ -106,7 +124,7 @@ static void crash(int n){void*b[40];int k=backtrace(b,40);backtrace_symbols_fd(b
 #endif
 std::string g_name=getenv("ROBO_NAME")?getenv("ROBO_NAME"):"Player";
 static std::string trim(std::string s){while(!s.empty()&&isspace((unsigned char)s.back()))s.pop_back();size_t i=0;if(s.compare(0,3,"\xef\xbb\xbf")==0)i=3; /* Notepad may put an invisible mark at the start of the file */while(i<s.size()&&isspace((unsigned char)s[i]))i++;return s.substr(i);}
-static void loadini(const std::string&p){FILE*f=fopen(p.c_str(),"r");if(!f)return;char b[512];while(fgets(b,sizeof b,f)){std::string s=b;while(!s.empty()&&isspace((unsigned char)s.back()))s.pop_back();size_t q=s.find('=');if(q==std::string::npos||s[0]=='#')continue;std::string k=trim(s.substr(0,q)),v=trim(s.substr(q+1));if(k=="peer"&&!v.empty())g_peers.push_back(v);if(k=="bind")g_bind=v;if(k=="zoom"&&PC&&atof(v.c_str())>0)g_zoom=g_zoom_want=std::min(2.2f,std::max(.7f,(float)atof(v.c_str())));if(k=="panels"&&PC&&atof(v.c_str())>0)g_panel=std::min(1.f,std::max(.3f,(float)atof(v.c_str())));if(k=="verbose")g_verbose=atoi(v.c_str())!=0;if(k=="name")if(!v.empty())g_name=v;}fclose(f);}
+static void loadini(const std::string&p){FILE*f=fopen(p.c_str(),"r");if(!f)return;char b[512];while(fgets(b,sizeof b,f)){std::string s=b;while(!s.empty()&&isspace((unsigned char)s.back()))s.pop_back();size_t q=s.find('=');if(q==std::string::npos||s[0]=='#')continue;std::string k=trim(s.substr(0,q)),v=trim(s.substr(q+1));if(k=="peer"&&!v.empty())g_peers.push_back(v);if(k=="bind")g_bind=v;if(k=="zoom"&&PC&&atof(v.c_str())>0)g_zoom=g_zoom_want=std::min(2.2f,std::max(.7f,(float)atof(v.c_str())));if(k=="panels"&&PC&&atof(v.c_str())>0)g_panel=std::min(1.f,std::max(.3f,(float)atof(v.c_str())));if(k=="bubbles"&&PC)g_bubble=v=="fixed"?0:1.3f;if(k=="verbose")g_verbose=atoi(v.c_str())!=0;if(k=="name")if(!v.empty())g_name=v;}fclose(f);}
 int main(int argc,char**argv){std::string ipa,dir;
 #ifdef __ANDROID__
   dir=SDL_AndroidGetExternalStoragePath();g_save=SDL_AndroidGetInternalStoragePath();ipa=dir+"/Robocalypse.ipa";

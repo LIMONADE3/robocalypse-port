@@ -18,8 +18,10 @@ bool join_address(const std::string&ip);                // join a game whose add
 bool other_version();                                   // somebody close by uses a version we cannot play with
 std::vector<uint32_t> nearby();                         // addresses of devices that answered lately
 struct Iface{uint32_t ip,mask;};std::vector<Iface> ifaces(); // our own network connections
-void set_map(int map,uint32_t seed);void cycle_slot(int i);bool set_color(int slot,int color);  // slot = mine, or a computer's for the host
-bool start();                                           // host: needs two players at least
+void set_map(int map,uint32_t seed);void cycle_slot(int i);bool set_color(int slot,int color);bool set_team(int slot,int team);  // slot = mine, or a computer's for the host
+int order(const Lobby&l,int*slots);                     // the players in the order the map gives them places: team mates next to each other
+bool sides();                                           // are there two sides at least?
+bool start();                                           // host: needs two sides
 bool launching();                                       // true once: the match begins, g_new is filled in
 void poll();                                            // every frame, on every screen
 bool playing();                                         // a match is going on here (or still goes on for others)

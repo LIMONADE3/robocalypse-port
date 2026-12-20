@@ -21,6 +21,7 @@ PC controls in a mission:
 | W A S D or arrow keys | move the camera |
 | drag with the middle mouse button | move the camera |
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
+| (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
 | Z | Action (attack) flag, then click where |
 | X | Defend flag, then click where |
 | C | Clear flags |
@@ -57,6 +58,8 @@ Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged
 * The unit limit starts as in the original and rises by 6 with every captured flag. There is no maximum.
 * Every starting base has the same 3 to 5 building pads and the same 3 or 4 scrap heaps, and never a battery. The first neutral flag on
   the way out of each base always has one. Whoever holds the flag is paid its batteries automatically.
+* Teams: tap "No team" in the lobby to pick team 1 to 4 (the host also picks for computers). Team mates start on the same side of the
+  map, see what the others see and win together; whoever loses the headquarters stays in the battle until the whole team is beaten.
 * One hero at a time; a second one once your flags allow 20 units.
 * The last headquarters standing wins, on every map (some originals can also be won by holding control points).
 * Whoever leaves is replaced by the computer. The host's device passes everybody's orders on: if the host only leaves the

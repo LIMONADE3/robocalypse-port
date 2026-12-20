@@ -82,7 +82,8 @@ static bool onTop(){return R32(0xff3f8+0x24)==mission()+4;}
 bool mission_top(){return mission()&&onTop();}
 static bool live(){return mission()&&now_ns()-lastField<500000000ull&&onTop();}
 OVERRIDE(5823c){uint32_t v=A0+108;int w,h;lastField=now_ns();
-  if(g_zoom!=g_zoom_want){g_zoom+=(g_zoom_want-g_zoom)*.3f;if(fabsf(g_zoom-g_zoom_want)<.004f)g_zoom=g_zoom_want;}
+  static uint64_t zt=0;uint64_t zn=now_ns();float zd=std::min(50e6f,(float)(zn-zt))/16.67e6f;zt=zn;
+  if(g_zoom!=g_zoom_want){g_zoom+=(g_zoom_want-g_zoom)*(1-powf(.7f,zd));if(fabsf(g_zoom-g_zoom_want)<.004f)g_zoom=g_zoom_want;}
   // PC: let the camera go a little past the map's edges, so that things in the corners are easy to click and not stuck under a panel
   static uint32_t lv=0;static int lim[4],pad[4];bool land=landscape(c);{bool ours=lv==v;for(int i=0;i<4&&ours;i++)ours=S32(v+16+4*i)==pad[i];if(!ours)for(int i=0;i<4;i++)lim[i]=S32(v+16+4*i);lv=v;}
   fieldSize(c,w,h,false);{int ps=g_pc?panelSize():0;float mx=g_pc?ps+16.f:0,my=g_pc?(land?64.f:ps+16.f):0;float m=std::min((lim[2]-lim[0])/(w-mx),(lim[3]-lim[1])/(h-my/2));if(g_zoom>1&&m>0&&g_zoom>m)g_zoom=std::max(1.f,m); // never past the edges of the map
@@ -126,19 +127,26 @@ static void viewCentre(uint32_t v,float&x,float&y){x=(S32(v)+S32(v+8))/2.f;y=(S3
 extern "C" void g_561fc(CPU*);
 OVERRIDE(561fc){uint32_t ox=A2,oy=A3;int bx=S32(ox),by=S32(oy);g_561fc(c);if(g_verbose&&mission()&&(S32(ox)!=bx||S32(oy)!=by)){uint32_t v=mission()+160;logf_("click raw %d,%d view %d,%d,%d,%d zoom %.3f lw %d lh %d",S32(ox),S32(oy),S32(v),S32(v+4),S32(v+8),S32(v+12),g_zoom,g_lw,g_lh);}if(g_zoom==1||!mission()||(S32(ox)==bx&&S32(oy)==by))return;
   float x,y;viewCentre(mission()+160,x,y);W32(ox,(uint32_t)lrintf(x+(S32(ox)-x)*g_zoom));W32(oy,(uint32_t)lrintf(y+(S32(oy)-y)*g_zoom));}
+float g_camx=0,g_camy=0;
+// Bubbles keep their size compared with the characters: they grow and shrink with the battlefield around the tip of their tail.
+// At the zoom a game starts with they are as large as they always were.
+static float bubX=0,bubY=0,bubOx=0,bubOy=0;extern float g_bubble;float g_bubble=1.3f;void gl_about(float x,float y,float fx,float fy,float s);void gl_about_end();
+extern "C" void g_bf70c(CPU*);OVERRIDE(bf70c){if(!g_pc||!R8(A0+4)||R8(A0+5)){g_bf70c(c);return;}float s=g_bubble>0?g_bubble/g_zoom:1;gl_about(bubOx,bubOy,bubX,bubY,s);g_bf70c(c);gl_about_end();}
 // speech bubble: the game gives its place measured from the top left of the visible map. Shrink with the zoom, and in
 // landscape add the same correction the panel's other contents get (see bcf4c).
 extern "C" void g_bf650(CPU*);
-OVERRIDE(bf650){float x=(float)(int32_t)A1,y=(float)(int32_t)A2;x/=g_zoom;y/=g_zoom;if(landscape(c)){int t=(g_lw-(g_lh-hud()))/2;x+=t;y-=t;}
+OVERRIDE(bf650){float x=(float)(int32_t)A1,y=(float)(int32_t)A2;x/=g_zoom;y/=g_zoom;bubX=x-g_camx/g_zoom;bubY=y-g_camy/g_zoom;float ox=lrintf(x),oy=lrintf(y);bubOx=ox;bubOy=oy;x=ox;y=oy;if(landscape(c)){int t=(g_lw-(g_lh-hud()))/2;x+=t;y-=t;bubOx+=t;bubX+=t;bubOy-=t;bubY-=t;}
   if(g_verbose&&R8(A0+4)&&!R8(A0+5)){static int n=0;if(n++%15==0)logf_("bubble %d,%d -> %.0f,%.0f",(int)A1,(int)A2,x,y);}A1=(uint32_t)lrintf(x);A2=(uint32_t)lrintf(y);g_bf650(c);}
 // ---- PC camera and command keys
 static uint32_t speech(){uint32_t m=mission();return m?R32(m+60672+192+0x2e1c):0;} // line of dialogue on screen now
 static bool talking(CPU*){return speech()!=0;}
 bool paused(){uint32_t m=mission();return m&&R8(m+0x5d1c)!=0;}
+bool cam_live(){return live();}
 bool cam_ready(CPU*c){return live()&&!talking(c)&&!(g_pc&&paused());} // not behind a conversation
 // move by dx,dy screen units (the battlefield's own scale is applied here)
-void cam_move(CPU*c,float dx,float dy){static float rx=0,ry=0;uint32_t m=mission();if(!m||!live()||speech())return;float x=dx*g_zoom+rx,y=dy*g_zoom+ry;int ix=(int)x,iy=(int)y;rx=x-ix;ry=y-iy;if(!ix&&!iy)return;
-  uint32_t v=m+160;int w=S32(v+8)-S32(v),h=S32(v+12)-S32(v+4);call(c,0x58380,{m+52,(uint32_t)(S32(v)+w/2+ix),(uint32_t)(S32(v+4)+h/2+iy)});}
+// the part of the camera's place smaller than a map unit; gl.cpp shifts the finished picture by it
+void cam_move(CPU*c,float dx,float dy){float&rx=g_camx,&ry=g_camy;uint32_t m=mission();if(!m||!live()||speech())return;float x=dx*g_zoom+rx,y=dy*g_zoom+ry;int ix=(int)x,iy=(int)y;rx=x-ix;ry=y-iy;if(!ix&&!iy)return;
+  uint32_t v=m+160;int w=S32(v+8)-S32(v),h=S32(v+12)-S32(v+4);int X=S32(v)+w/2+ix,Y=S32(v+4)+h/2+iy;call(c,0x58380,{m+52,(uint32_t)X,(uint32_t)Y});if(S32(v)+w/2!=X)rx=0;if(S32(v+4)+h/2!=Y)ry=0;} // stopped at the edge
 // the tutorial's framed picture is smaller than a wide battlefield, but a tap anywhere should still continue
 void dialog_touch(float&x,float&y){uint32_t l=speech();if(!l||y<hud()||R32(l+12)!=2)return;float cx=g_lw/2.f,cy=(hud()+g_lh)/2.f;if(g_pc&&landscape_)cy=std::min(cy,g_lh-panelSize()-160.f);x=std::min(std::max(x,cx-150),cx+150);y=std::min(std::max(y,cy-150),cy+150);}
 // buttons of the panel that is open now: "Action", "Defend", "ClearAll"

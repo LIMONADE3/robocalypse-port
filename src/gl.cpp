@@ -1,5 +1,9 @@
 // OpenGL ES 1.1 -> desktop GL 2.x compatibility profile or native GLES 1.1 (Android)
 #include "rt.h"
+#ifdef ROBO_TEST
+#include <unistd.h>
+#include <stdlib.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <algorithm>
@@ -62,9 +66,14 @@ static const void*conv(Arr&a,uint32_t lo,uint32_t hi,std::vector<F>&b,E&t,int&st
 static void prep(uint32_t lo,uint32_t hi){static std::vector<F> b[6];E t;int st;const void*p;
   if(va.on){p=conv(va,lo,hi,b[0],t,st,false);pVertexPointer(va.n,t,st,p);}if(ca.on){p=conv(ca,lo,hi,b[1],t,st,true);pColorPointer(ca.n,t,st,p);}
   int keep=cat;for(int i=0;i<4;i++)if(ta[i].on){if(i!=keep)pClientActiveTexture(0x84C0+i);p=conv(ta[i],lo,hi,b[2+i],t,st,false);pTexCoordPointer(ta[i].n,t,st,p);if(i!=keep)pClientActiveTexture(0x84C0+keep);}}
-H(h_glDrawArrays){if(!A2||!va.on)return;prep(A1,A1+A2-1);pDrawArrays(A0,A1,A2);}
+#ifdef ROBO_TEST
+static bool nogl(){static bool n=getenv("ROBO_NOGL")!=nullptr;return n&&now_ns()>40000000000ull&&access("/tmp/nogl",0)==0;} // timing without the software renderer
+#else
+static bool nogl(){return false;}
+#endif
+H(h_glDrawArrays){if(nogl())return;if(!A2||!va.on)return;prep(A1,A1+A2-1);pDrawArrays(A0,A1,A2);}
 void shine_quad(uint32_t v,int stride);
-H(h_glDrawElements){if(A1==6&&va.t==0x1402&&va.st)shine_quad(va.p,va.st);if(!A1||!va.on)return;uint32_t lo=~0u,hi=0;for(uint32_t i=0;i<A1;i++){uint32_t x=A2==0x1401?R8(A3+i):R16(A3+2*i);lo=std::min(lo,x);hi=std::max(hi,x);}prep(lo,hi);pDrawElements(A0,A1,A2,G+A3);}
+H(h_glDrawElements){if(nogl())return;if(A1==6&&va.t==0x1402&&va.st)shine_quad(va.p,va.st);if(!A1||!va.on)return;uint32_t lo=~0u,hi=0;for(uint32_t i=0;i<A1;i++){uint32_t x=A2==0x1401?R8(A3+i):R16(A3+2*i);lo=std::min(lo,x);hi=std::max(hi,x);}prep(lo,hi);pDrawElements(A0,A1,A2,G+A3);}
 H(h_glAlphaFuncx){pAlphaFunc(A0,FX(A1));} H(h_glBindTexture){pBindTexture(A0,A1);} H(h_glBlendFunc){pBlendFunc(A0,A1);} H(h_glClear){pClear(A0);} H(h_glClearColor){pClearColor(u2f(A0),u2f(A1),u2f(A2),u2f(A3));} H(h_glColor4x){pColor4f(FX(A0),FX(A1),FX(A2),FX(A3));}
 H(h_glDeleteTextures){pDeleteTextures(A0,(uint32_t*)(void*)(G+A1));} H(h_glGenTextures){pGenTextures(A0,(uint32_t*)(void*)(G+A1));} H(h_glDepthMask){pDepthMask((uint8_t)A0);} H(h_glDisable){pDisable(A0);} H(h_glEnable){pEnable(A0);}
 H(h_glGetError){pGetError();RET(0);} H(h_glGetFloatv){pGetFloatv(A0,(F*)(void*)(G+A1));} H(h_glGetIntegerv){I v[16]={0};pGetIntegerv(A0,v);if(A0==0xBA2||A0==0xC10){for(int i=0;i<4;i++)W32(A1+4*i,A0==0xBA2?vpL[i]:scL[i]);return;}if(A0==0xD33&&v[0]>1024)v[0]=1024;if(A0==0x84E2&&v[0]>2)v[0]=2;int n=A0==0xD3A?2:A0==0xC10?4:1;for(int i=0;i<n;i++)W32(A1+4*i,v[i]);}
@@ -112,7 +121,7 @@ struct Box{F x,y,w,h;};static Box box(int ww,int wh,int ori){bool side=ori<2;F g
 static void turn(int ori,F u,F v,F&x,F&y){switch(ori){case 0:x=v;y=1-u;break;case 1:x=1-v;y=u;break;case 2:x=1-u;y=1-v;break;default:x=u;y=v;}} // window fraction -> buffer fraction, y down
 static bool blend_=false;
 // draw one texture over a whole framebuffer region, leaving the game's GL state as it was
-static void blit(uint32_t texture,uint32_t fb,int ww,int wh,F*P,F*T,bool clear){
+static void blit(uint32_t texture,uint32_t fb,int ww,int wh,F*P,F*T,bool clear){if(nogl())return;
   static const E caps[]={0xBE2,0xB71,0xBC0,0xC11,0xB44,0xB50,0xB60,0xB90};bool on[8];for(int i=0;i<8;i++){on[i]=pIsEnabled(caps[i]);pDisable(caps[i]);}
   I at,ct,mm,vp[4],tx[2],env;bool t2[2];F col[4],cc[4];pGetIntegerv(0x84E0,&at);pGetIntegerv(0x84E1,&ct);pGetIntegerv(0xBA0,&mm);pGetIntegerv(0xBA2,vp);pGetFloatv(0xB00,col);pGetFloatv(0xC22,cc);
   for(int i=1;i>=0;i--){pActiveTexture(0x84C0+i);pGetIntegerv(0x8069,&tx[i]);t2[i]=pIsEnabled(0xDE1);if(i)pDisable(0xDE1);}
@@ -126,8 +135,8 @@ static void blit(uint32_t texture,uint32_t fb,int ww,int wh,F*P,F*T,bool clear){
   pMatrixMode(0x1702);pPopMatrix();pMatrixMode(0x1701);pPopMatrix();pMatrixMode(0x1700);pPopMatrix();pMatrixMode(mm);pTexEnvi(0x2300,0x2200,env);
   for(int i=0;i<2;i++){pActiveTexture(0x84C0+i);pBindTexture(0xDE1,tx[i]);if(t2[i])pEnable(0xDE1);else pDisable(0xDE1);}pActiveTexture(at);
   for(int i=0;i<8;i++)if(on[i])pEnable(caps[i]);pColor4f(col[0],col[1],col[2],col[3]);pClearColor(cc[0],cc[1],cc[2],cc[3]);pViewport(vp[0],vp[1],vp[2],vp[3]);}
-static int ovW=1,ovH=1;
-void gl_quad(int ww,int wh,int ori){ovW=ww;ovH=wh;Box r=box(ww,wh,ori);F P[8],T[8];for(int k=0;k<4;k++){F u=(F)(k&1),v=(F)(k>>1),x,y;turn(ori,u,v,x,y);P[2*k]=(r.x+u*r.w)/ww*2-1;P[2*k+1]=1-(r.y+v*r.h)/wh*2;T[2*k]=x;T[2*k+1]=1-y;}blit(drawTex,(uint32_t)sysFB,ww,wh,P,T,true);}
+static int ovW=1,ovH=1,ori_=3;
+void gl_quad(int ww,int wh,int ori){ori_=ori;ovW=ww;ovH=wh;Box r=box(ww,wh,ori);F P[8],T[8];for(int k=0;k<4;k++){F u=(F)(k&1),v=(F)(k>>1),x,y;turn(ori,u,v,x,y);P[2*k]=(r.x+u*r.w)/ww*2-1;P[2*k+1]=1-(r.y+v*r.h)/wh*2;T[2*k]=x;T[2*k+1]=1-y;}blit(drawTex,(uint32_t)sysFB,ww,wh,P,T,true);}
 void gl_pvrtc(const uint8_t*src,uint32_t len,int w,int h,bool two,std::vector<uint8_t>&out){pvrtc(src,len,w,h,two,out);}
 // our own screens: a picture over part of the window (fractions, y down)
 void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,float x1,float y1){static uint32_t t=0;static int tw=0,th=0;if(!t)pGenTextures(1,&t);if(changed||w!=tw||h!=th){if(w!=tw||h!=th)tex(t,w,h);tw=w;th=h;I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);pBindTexture(0xDE1,t);pTexImage2D(0xDE1,0,0x1908,w,h,0,0x1908,0x1401,px);pBindTexture(0xDE1,(uint32_t)o);pPixelStorei(0xCF5,al);}
@@ -135,6 +144,7 @@ void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,floa
 // ---- zoomed battlefield. Drawing the tiles straight at an odd scale shows seams between them, so the battlefield is drawn
 // off-screen at the normal whole-number scale and the finished picture is fitted into its panel.
 static uint32_t wFB,wTex,wRB;static int wW,wH;static F wP[8];static I wVp[4];static bool wSc;
+extern float g_camx,g_camy;
 void gl_world_begin(int x,int y,int w,int h,float z){if(wOn||!drawFB)return;F uw,uh;int pw=(int)ceilf(w*z*g_scale),ph=(int)ceilf(h*z*g_scale);uw=pw/(z*g_scale);uh=ph/(z*g_scale);
   if(!wFB){pGenFramebuffers(1,&wFB);pGenTextures(1,&wTex);pGenRenderbuffers(1,&wRB);}
   if(pw!=wW||ph!=wH){wW=pw;wH=ph;tex(wTex,pw,ph);pBindRenderbuffer(0x8D41,wRB);pRenderbufferStorage(0x8D41,auxFmt?auxFmt:0x81A5,pw,ph);pBindRenderbuffer(0x8D41,curRB);}
@@ -146,7 +156,9 @@ void gl_world_begin(int x,int y,int w,int h,float z){if(wOn||!drawFB)return;F uw
   F X0=2.f*x/DW-1,X1=2.f*(x+uw)/DW-1,Y0=1-2.f*y/DH,Y1=1-2.f*(y+uh)/DH;F P[8]={X0,Y0,X1,Y0,X0,Y1,X1,Y1};memcpy(wP,P,sizeof P);
   I mm;pGetIntegerv(0xBA0,&mm);pMatrixMode(0x1701);pPushMatrix();pLoadMatrixf(wC);ortho(0,(F)DW,(F)DH,0,-32768.f,32768.f);pMatrixMode(mm);wOn=true;}
 void gl_world_end(){if(!wOn)return;wOn=false;I mm;pGetIntegerv(0xBA0,&mm);pMatrixMode(0x1701);pPopMatrix();pMatrixMode(mm);pBindFramebuffer(0x8D40,drawFB);
-  F T[8]={0,1,1,1,0,0,1,0};if(wSc)pEnable(0xC11);
+  F T[8]={0,1,1,1,0,0,1,0};{F bx,by,z=g_camx,w=g_camy;switch(ori_){case 0:bx=w;by=-z;break;case 1:bx=-w;by=z;break;case 2:bx=-z;by=-w;break;default:bx=z;by=w;} // camera between two map units
+    bx*=g_scale/wW;by*=g_scale/wH;for(int i=0;i<4;i++){T[2*i]+=bx;T[2*i+1]-=by;}}
+  if(wSc)pEnable(0xC11);
   // keep the panel's clip rectangle while fitting the picture in
   static F P[8];memcpy(P,wP,sizeof P);blit(wTex,drawFB,PW,PH,P,T,false);pBindFramebuffer(0x8D40,curFB);pViewport(wVp[0],wVp[1],wVp[2],wVp[3]);}
 void gl_fill(int x,int y,int w,int h,uint32_t rgb){F cc[4];pGetFloatv(0xC22,cc);I r[4],o[4];pGetIntegerv(0xC10,o);bool on=pIsEnabled(0xC11);pxrect(x,DH-y-h,w,h,r);pEnable(0xC11);pScissor(r[0],r[1],r[2],r[3]);pClearColor((rgb>>16&255)/255.f,(rgb>>8&255)/255.f,(rgb&255)/255.f,1);pClear(0x4000);pClearColor(cc[0],cc[1],cc[2],cc[3]);pScissor(o[0],o[1],o[2],o[3]);if(!on)pDisable(0xC11);}
@@ -156,6 +168,9 @@ void gl_rebind(){pBindFramebuffer(0x8D40,curFB);}
 void gl_fit(int ww,int wh,int ori,float&x,float&y,float&s){Box r=box(ww,wh,ori);x=r.x;y=r.y;s=r.w/(ori<2?DH:DW);}
 // window point -> game point (320x480 buffer space)
 void gl_map(int ww,int wh,int ori,float px,float py,float&ox,float&oy){Box r=box(ww,wh,ori);F u=std::min(std::max((px-r.x)/r.w,0.f),1.f),v=std::min(std::max((py-r.y)/r.h,0.f),1.f),x,y;turn(ori,u,v,x,y);ox=std::min(x*DW,(F)DW-1);oy=std::min(y*DH,(F)DH-1);}
+// draw something larger or smaller: the point x,y moves to fx,fy and everything around it is scaled
+void gl_about(float x,float y,float fx,float fy,float s){I mm;pGetIntegerv(0xBA0,&mm);pMatrixMode(0x1700);pPushMatrix();pTranslatef(fx,fy,0);pScalef(s,s,1);pTranslatef(-x,-y,0);pMatrixMode(mm);}
+void gl_about_end(){I mm;pGetIntegerv(0xBA0,&mm);pMatrixMode(0x1700);pPopMatrix();pMatrixMode(mm);}
 void gl_scale(float s){pScalef(s,s,1);}
 static I crO[4];static bool crOn=false;
 void gl_crop(int x,int y,int w,int h){crOn=pIsEnabled(0xC11);pGetIntegerv(0xC10,crO);I r[4];pxrect(x,DH-y-h,w,h,r);pEnable(0xC11);pScissor(r[0],r[1],r[2],r[3]);}

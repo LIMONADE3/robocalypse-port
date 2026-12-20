@@ -125,6 +125,7 @@ void layout_resized(uint32_t facade,uint32_t ow,uint32_t oh);void app_resized(in
 int app_orientation(CPU*c){return (int)call(c,0xe99c0,{0x112218});}
 H(h_UIApplicationMain);
 void app_main(CPU*c){h_UIApplicationMain(c);}
+bool plat_smooth(uint64_t nextFrame);
 H(h_UIApplicationMain){logf_("UIApplicationMain");uint32_t K[8];for(int i=0;i<8;i++)K[i]=R32(CLASSLIST+4*i);
   auto byname=[&](const char*n){for(uint32_t k:K)if(is(gs(R32(ro(k)+16)),n))return k;abort();};
   app=mkobj("UIApplication");window_=mkobj("UIWindow");delegate=galloc(byname("Robocalypse_iPhoneAppDelegate"));rootvc=galloc(byname("RotationViewController"));view_=galloc(byname("EAGLView"));cxxctor(c,view_);
@@ -137,7 +138,7 @@ H(h_UIApplicationMain){logf_("UIApplicationMain");uint32_t K[8];for(int i=0;i<8;
       if(t.rep){uint64_t p=(uint64_t)(t.iv*1e9);timers[i].next=t.next+p<now?now+p/4:t.next+p;nx=std::min(nx,timers[i].next);}else timers[i].obj=0;
       msg(c,t.tgt,gs(t.sel),{t.obj});}
     timers.erase(std::remove_if(timers.begin(),timers.end(),[](Tm&t){return !t.obj;}),timers.end());
-    audio_poll(c);now=now_ns();if(nx>now+1000000)plat_sleep((int)((nx-now)/1000000));}
+    audio_poll(c);if(plat_smooth(nx)){msg(c,view_,"forceRedraw");continue;}now=now_ns();if(nx>now+1000000)plat_sleep((int)((nx-now)/1000000));}
   msg(c,delegate,"applicationWillTerminate:",{app});logf_("clean shutdown");fflush(0);_Exit(0);}
 // ---- C functions
 H(h_NSStringFromClass){RET(ns_string(guestcls(A0)?gs(R32(ro(A0)+16)):cls_name[A0]));}
