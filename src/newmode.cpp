@@ -5,7 +5,11 @@
 #include "match.h"
 #include "lobby.h"
 #include <algorithm>
+#include <map>
 #include <stdlib.h>
+#ifdef ROBO_TEST
+#include <unistd.h>
+#endif
 NewMatch g_new;
 // order: the game's own four (green, red, yellow, blue), then ours. 0xBBGGRR
 const uint32_t TEAMRGB[8]={0x00ef87,0x0000dc,0x00b5ef,0xd97800,0x0078ff,0x1e4678,0xaabe14,0xd23ca0};
@@ -58,7 +62,14 @@ extern "C" void g_c5968(CPU*);OVERRIDE(c5968){uint32_t mgr=A0;W32(c->r[13]+4,300
   if(g_verbose)logf_("new colours: %d pictures",cnt);}
 extern "C" void g_49380(CPU*);OVERRIDE(49380){uint32_t p=A0;if(p&&R32(p+0x278)>=4)RET(R32(p+0x278)+2);g_49380(c);}
 // the flag of a captured zone: by name, so lend the grey flag's name to ours for the moment
-extern "C" void g_26e2c(CPU*);OVERRIDE(26e2c){uint32_t p=R32(A0+0x10);uint32_t k=p?R32(p+0x278):0;if(k<4||k>7){g_26e2c(c);return;}static const char*const dst[4]={"CP_Oran","CP_Brow","CP_Teal","CP_Purp"};char*s=gs(0xeebc4)+10;memcpy(s,dst[k-4],8);g_26e2c(c);memcpy(s,"CP_Gray",8);}
+#ifdef ROBO_TEST
+static std::map<uint32_t,int> zones;static void steal(CPU*c){if(access("/tmp/steal",0))return;unlink("/tmp/steal");uint32_t me=call(c,0x41c54,{});auto z=zones;for(auto&k:z)if(R32(k.first+0x10)&&R32(k.first+0x10)!=me){uint32_t was=R32(k.first+0x10);for(int i=0;i<9;i++)call(c,0x27024,{k.first,0,me});uint32_t w=R32(0x103948)+836;for(uint32_t p=call(c,0x3e540,{w});p;p=call(c,0x3e548,{w,p})){logf_("pad %x owner %x fixed %x",p,R32(p+0x28),R32(p+0x24));if(R32(p+0x28)==was||R32(p+0x24)==was)call(c,0x40c2c,{p,me});}}logf_("took %d",(int)z.size());}
+#endif
+extern "C" void g_26e2c(CPU*);OVERRIDE(26e2c){
+#ifdef ROBO_TEST
+  zones[A0]=1;
+#endif
+  uint32_t p=R32(A0+0x10);uint32_t k=p?R32(p+0x278):0;if(k<4||k>7){g_26e2c(c);return;}static const char*const dst[4]={"CP_Oran","CP_Brow","CP_Teal","CP_Purp"};char*s=gs(0xeebc4)+10;memcpy(s,dst[k-4],8);g_26e2c(c);memcpy(s,"CP_Gray",8);}
 // ---------------------------------------------------------------- eight players
 // per player score table, the game has room for four
 static uint32_t score[8][24];
@@ -132,7 +143,7 @@ static void rich(CPU*c){if(!getenv("ROBO_RICH"))return;uint32_t w=R32(0x103948);
 #endif
 static bool turn(CPU*c){if(!match::tick(ticks,ticks%4?0:state(c)))return false;
 #ifdef ROBO_TEST
-  rich(c);
+  rich(c);steal(c);
 #endif
  static uint32_t b=0;if(!b)b=gmalloc(64);
   for(auto&o:match::orders()){uint32_t t;memcpy(&t,o.d,4);if(t==0x7fff0001){leave(c,o.slot);continue;}if(t<1||t>28)continue;memcpy(G+b,o.d,28);call(c,0x58638,{0x103b7c,b});}return true;}
