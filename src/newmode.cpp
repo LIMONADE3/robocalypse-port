@@ -17,6 +17,8 @@ const uint32_t TEAMRGB[MAXP]={0x00ef87,0x0000dc,0x00b5ef,0xd97800,0x0078ff,0x1e4
 const char*const COLORNAME[MAXP]={"Green","Red","Yellow","Blue","Orange","Brown","Teal","Purple","Toxic","Black","Pink","White","Sky","Forest","Sand","Indigo"};
 const char*const FLAGFILE[MAXP]={"CP_Green","CP_Red","CP_Yellow","CP_Blue","CP_Oran","CP_Brow","CP_Teal","CP_Purp","CP_Toxi","CP_Blac","CP_Pink","CP_Whit","CP_Skyb","CP_Fore","CP_Sand","CP_Indi"};
 static const uint32_t BLDRGB[MAXP]={0,0,0,0,0x0a64e6,0x1c3c64,0x8c9b0f,0xb4328c,0x6eb400,0x2a2626,0x9650dc,0xc8c4c4,0xd2a050,0x285500,0x6496b9,0x8c2832};
+// the robots' second colour (arms, tracks, trims), close to the first one like on the game's own four
+static const uint32_t SECOND[MAXP]={0,0,0,0,0x28c8ff,0x5ca0dc,0xe17828,0x9650f5,0x1ef0c8,0x2020be,0xff78b4,0xe19650,0xeb6428,0x28b9a0,0x325fd2,0xff8c96};
 static const int OWN=MAXP-4,BLACK=9; // colours we add to the game's four
 static int ticks=0;void guards_tick();
 // ---------------------------------------------------------------- art for the new colours
@@ -27,6 +29,7 @@ static uint32_t px5(const std::vector<uint8_t>&b,size_t o){return b[o]|b[o+1]<<8
 static uint32_t recolor(uint32_t v,uint32_t rgb){int r=v>>11,g=v>>6&31,b=v>>1&31,hi=std::max(r,std::max(g,b)),lo=std::min(r,std::min(g,b)),d=hi-lo;int R=rgb&255,Gr=rgb>>8&255,B=rgb>>16&255;if(rgb==TEAMRGB[BLACK]){R+=14;Gr+=14;B+=16;}
   int gain=rgb==TEAMRGB[8]?155:rgb==TEAMRGB[14]?145:rgb==TEAMRGB[10]||rgb==TEAMRGB[12]?120:100;d=d*gain/100; // toxic glows, sand must not look brown
   auto f=[&](int c){return std::min(31,lo+d*c/235);};return (uint32_t)(f(R)<<11|f(Gr)<<6|f(B)<<1)|(v&1);}
+static uint32_t recolor2(uint32_t v,uint32_t rgb){int r=v>>11,g=v>>6&31,b=v>>1&31,hi=std::max(r,std::max(g,b)),lo=std::min(r,std::min(g,b)),d=(hi-lo)*115/100,up=std::max(0,g-b)/4;auto f=[&](int c){return std::min(31,lo+up+d*c/235);};return (uint32_t)(f(rgb&255)<<11|f(rgb>>8&255)<<6|f(rgb>>16&255)<<1)|(v&1);} // the orange arms are lit where they turn yellow
 // the signs on the new flags, 14x14: flame (orange), hammer (brown), lightning (teal), crown (purple),
 // gecko (toxic), star (black), cat (pink), skull (white), snowflake (sky), fir (forest), cactus (sand), moon (indigo). k outline, 1 dark .. 4 bright
 static const char*const EMBLEM[OWN][14]={{".......k......","......k2k.....","......k22k....","..k...k232k...",".k2k..k2332k..",".k22kk233332k.",".k232k2334332k","k2232223443332","k2333233444332","k2334333444332","k2334444444332",".k23344444332k","..k122333221k.","...kkkkkkkkk.."},{"..kkkkkkkkkk..",".k3444444332k.","k344333333222k","k333222222211k","k22211111111k.",".kkkk2331kkk..","....k2331k....","....k2331k....","....k2331k....","....k2331k....","....k2331k....","....k2331k....","....k2221k....",".....kkkk....."},{".......kkkkkk.","......k44433k.",".....k44332k..","....k44332k...","...k44332k....","..k44332kkkk..",".k4443333332k.","..kkkk33322k..","....k3332k....","...k3332k.....","...k332k......","..k332k.......","..k32k........","..kkk........."},{"......kk......",".....k44k.....","kk...k43k...kk","k4k.k4332k.k4k","k33kk3332kk33k","k333343332233k","k333433332223k","k334333322223k","k333333222222k","k222222222222k",".kkkkkkkkkkkk.",".k4333333322k.",".k3332222211k.","..kkkkkkkkkk.."},
@@ -75,7 +78,12 @@ static void redeyes2(std::vector<uint8_t>&o){const std::vector<uint8_t> v=o;cons
 static void colorart(int col){static uint32_t have=0;if(col<4||col>=MAXP||have>>col&1)return;newmode_art();have|=1u<<col;std::string w=PICS(),m=std::string(APPDIR)+"/data/db/minimapelems/";std::vector<uint8_t> v[4];const int c=col-4;const uint32_t rgb=TEAMRGB[col];
   for(int i=0;i<4;i++)if(!vfs_read(w+"pvr/"+std::to_string(2+i)+".pvr",v[i]))return;
   // builders, soldiers, heavies and medics come painted: repaint where the four versions differ
-  std::vector<uint8_t> o=v[3];for(size_t i=52;i+1<o.size();i+=2){uint32_t p=px5(v[3],i);if(p==px5(v[0],i)&&p==px5(v[1],i))continue;p=recolor(p,rgb);o[i]=(uint8_t)p;o[i+1]=(uint8_t)(p>>8);}if(col==BLACK)redeyes(v[3],o);vfs_mem(w+"pvr/"+std::to_string(UNITPIC+c)+".pvr",o);
+  // The green robots tell which parts are which: what is green there has the first colour, what is red or orange the second
+  std::vector<uint8_t> o=v[3];for(size_t i=52;i+1<o.size();i+=2){uint32_t p=px5(v[3],i),g=px5(v[0],i);if(p==g&&p==px5(v[1],i)&&p==px5(v[2],i))continue;int gr=g>>11,gg=g>>6&31,gb=g>>1&31;if(gr>gg&&gr-std::min(gg,gb)>=4)p=recolor2(g,SECOND[col]);else p=recolor(p,rgb);o[i]=(uint8_t)p;o[i+1]=(uint8_t)(p>>8);}if(col==BLACK)redeyes(v[3],o);
+#ifdef ROBO_TEST
+  if(getenv("ROBO_SHEETS")){FILE*f=fopen(("/tmp/sheet"+std::to_string(col)).c_str(),"wb");fwrite(o.data(),1,o.size(),f);fclose(f);}
+#endif
+  vfs_mem(w+"pvr/"+std::to_string(UNITPIC+c)+".pvr",o);
   uint32_t base=0;if(col==BLACK&&vfs_read(w+"pvr/0.pvr",o)&&o.size()>=52+2u*1024*1024){redeyes2(o);vfs_mem(w+"pvr/"+std::to_string(DARKPIC)+".pvr",o);base=(uint32_t)DARKPIC;}
   uint32_t t=rgb|0xff000000u,b=BLDRGB[col]|0xff000000u;auto M=[&](int i,std::vector<uint8_t> d){vfs_mem(w+std::to_string(i+c)+".meta",d);};
   M(M_UNIT,words({1,base,t,1}));M(M_BLD,words({1,7,b,8}));M(M_TURRET,words({1,11,b,12}));M(M_SHEET,words({0,(uint32_t)(UNITPIC+c),0xff000000u,0}));M(M_FLAG,words({0,(uint32_t)FLAGPIC,0xff000000u,0}));
@@ -224,7 +232,7 @@ extern "C" void g_9b100(CPU*);OVERRIDE(9b100){if(g_new.on&&match::others())A0=0;
 // ---------------------------------------------------------------- starting
 static uint32_t seenMission=0;
 void newmode_launch(CPU*c){std::string dir=std::string(APPDIR)+"/data/missions/";char nm[8];snprintf(nm,8,"MP_%02d",g_new.map);std::string d=dir+nm+"/";vfs_mem_clear(dir);
-  bool ok=false;int own[MAPPLACES]={0};for(int i=0;i<g_new.n;i++)own[g_new.s[i].place&15]=i+1;GenMap&gm=lobby_map(g_new.map,g_new.seed,g_new.n,own,ok);if(!ok){logf_("map generator failed");match::leave();return;}
+  bool ok=false;int own[MAPPLACES]={0};for(int i=0;i<g_new.n;i++)own[g_new.s[i].place&15]=i+1;GenMap&gm=lobby_map(g_new.map,g_new.seed,g_new.n,g_new.gen,own,ok);if(!ok){logf_("map generator failed");match::leave();return;}
   vfs_mem(d+"gameplaymap.bin",gm.gameplay);vfs_mem(d+"pathfmap.bin",gm.path);vfs_mem(d+"terrain1.scr",gm.scr1);vfs_mem(d+"terrain2.scr",gm.scr2);vfs_mem(d+"minimap/0.pvr",gm.mini0);vfs_mem(d+"minimap/1.pvr",gm.mini1);if(!gm.tex1.empty())vfs_mem(d+"terrain/0.pvr",gm.tex1);
 #ifdef ROBO_TEST
   if(getenv("ROBO_ALLAI"))for(auto&x:g_new.s)if(x.kind)x.kind=2;

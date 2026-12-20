@@ -16,8 +16,8 @@ Part plate(float x0,float y0,float x1,float y1,float w,float r,uint32_t hi,uint3
 }
 static Pointer smooth(int kind,float k,uint32_t team){Pointer q;const int N=42;q.w=q.h=(int)ceilf(N*k);q.px.assign((size_t)q.w*q.h*4,0);std::vector<Part> v;std::vector<Bolt> bolts;std::vector<Light> lights;float hx=3,hy=3;int badge=-1;
   uint32_t t1=0,t2=0,tg=0;for(int i=0;i<3;i++){int c=team>>(8*i)&255;t1|=(uint32_t)std::min(255,c+60)<<(16-8*i);t2|=(uint32_t)(c*45/100)<<(16-8*i);tg|=(uint32_t)std::min(255,c+40)<<(16-8*i);}
-  // pointer: an armoured tip with a light in it, pushed by a piston
-  auto arrow=[&]{v.push_back({{{11,17},{16.5f,28.5f}},1.5f,D1,D2});v.push_back(plate(12.6f,22.2f,13.3f,23.7f,3.1f,.1f,S1,S2));v.push_back(plate(14.4f,26.2f,16.1f,29.8f,3.4f,.3f,t1,t2));v.push_back({{{3,3},{3,24.6f},{9.6f,19.4f}},0,S1,S2});v.push_back({{{3,3},{9.6f,19.4f},{21,18}},0,S1,S2});bolts.push_back({4.9f,19.4f,.95f});bolts.push_back({16,16.6f,.95f});lights.push_back({7.6f,12.6f,1.7f,BLUE});};
+  // pointer: an armoured tip, pushed by a piston
+  auto arrow=[&]{v.push_back({{{11,17},{16.5f,28.5f}},1.5f,D1,D2});v.push_back(plate(12.6f,22.2f,13.3f,23.7f,3.1f,.1f,S1,S2));v.push_back(plate(14.4f,26.2f,16.1f,29.8f,3.4f,.3f,t1,t2));v.push_back({{{3,3},{3,24.6f},{9.6f,19.4f}},0,S1,S2});v.push_back({{{3,3},{9.6f,19.4f},{21,18}},0,S1,S2});bolts.push_back({4.9f,19.4f,.95f});bolts.push_back({16,16.6f,.95f});};
   switch(kind){
     case CUR_HAND:{v.push_back({{{15,30},{15,37}},1.5f,D1,D2});v.push_back({{{22.5f,30},{22.5f,37}},1.5f,D1,D2});v.push_back(plate(12,36.6f,25.6f,36.6f,1.7f,.5f,t1,t2));
       v.push_back({{{14,6},{14,23}},1.7f,D1,D2});v.push_back({{{20.4f,18},{20.4f,23}},1.6f,D1,D2});v.push_back({{{25.4f,19},{25.4f,23}},1.5f,D1,D2});v.push_back({{{6.6f,19.5f},{11,28}},1.5f,D1,D2});
@@ -48,13 +48,13 @@ static Pointer smooth(int kind,float k,uint32_t team){Pointer q;const int N=42;q
   return q;}
 // pixel art: painted on a coarse grid with hard edges and few shades, every dot "dot" screen pixels wide
 // the game's own Action arrow and Defend shield, lifted off the plate they sit on (everything yellow), in dots with a dark edge
-static bool own_icon(int kind,int dot,Pointer&q){int x0=kind==CUR_ACTION?13:74;const int y0=62,W=kind==CUR_ACTION?39:46,H=58;std::vector<uint8_t> b;if(!ui_picture(0,x0,y0,W,H,W,H,b))return false;
-  const float st=2.3f;const int gw=(int)ceilf(W/st)+2,gh=(int)ceilf(H/st)+2;std::vector<uint8_t> g((size_t)gw*gh*4,0);auto yellow=[&](int x,int y){const uint8_t*p=&b[4*((size_t)y*W+x)];return p[3]>150&&p[0]>120&&p[0]>p[2]+75&&p[1]>p[2]+30;};
+static bool own_icon(int kind,int dot,float size,Pointer&q){int x0=kind==CUR_ACTION?13:74;const int y0=62,W=kind==CUR_ACTION?39:46,H=58;std::vector<uint8_t> b;if(!ui_picture(0,x0,y0,W,H,W,H,b))return false;
+  const float st=2.3f/size;const int gw=(int)ceilf(W/st)+2,gh=(int)ceilf(H/st)+2;std::vector<uint8_t> g((size_t)gw*gh*4,0);auto yellow=[&](int x,int y){const uint8_t*p=&b[4*((size_t)y*W+x)];return p[3]>150&&p[0]>120&&p[0]>p[2]+75&&p[1]>p[2]+30;};
   for(int y=1;y<gh-1;y++)for(int x=1;x<gw-1;x++){float c[3]={0,0,0};int n=0,all=0;for(int Y=(int)((y-1)*st);Y<(int)(y*st);Y++)for(int X=(int)((x-1)*st);X<(int)(x*st);X++){all++;if(X<W&&Y<H&&yellow(X,Y)){for(int k=0;k<3;k++)c[k]+=b[4*((size_t)Y*W+X)+k];n++;}}if(n*2<all||!n)continue;uint8_t*o=&g[4*((size_t)y*gw+x)];for(int k=0;k<3;k++)o[k]=(uint8_t)(c[k]/n);o[3]=255;}
   std::vector<uint8_t> e=g;int tip=0;float tx=0,tn=0;for(int y=0;y<gh;y++)for(int x=0;x<gw;x++)if(!g[4*((size_t)y*gw+x)+3]){bool edge=false;for(int d=0;d<4;d++){int X=x+(d==0)-(d==1),Y=y+(d==2)-(d==3);if(X>=0&&Y>=0&&X<gw&&Y<gh&&g[4*((size_t)Y*gw+X)+3])edge=true;}if(edge){uint8_t*o=&e[4*((size_t)y*gw+x)];o[0]=o[1]=10;o[2]=12;o[3]=255;}}else if(y>tip){tip=y;tx=(float)x;tn=1;}else if(y==tip){tx+=x;tn++;}
   if(tn<1)return false;q.w=gw*dot;q.h=gh*dot;q.hx=(tx/tn+.5f)*dot;q.hy=(tip+1)*(float)dot;q.px.assign((size_t)q.w*q.h*4,0);for(int y=0;y<q.h;y++)for(int x=0;x<q.w;x++)memcpy(&q.px[4*((size_t)y*q.w+x)],&e[4*((size_t)(y/dot)*gw+x/dot)],4);return true;}
-Pointer cursor_make(int kind,int dot,uint32_t team){if(kind==CUR_ACTION||kind==CUR_DEFEND){Pointer o;if(own_icon(kind,dot,o))return o;}
-  const float G=.8f;const int F=5;Pointer a=smooth(kind,G*F,team),q;const int n=a.w/F;q.w=q.h=n*dot;q.hx=(floorf(a.hx/F)+.5f)*dot;q.hy=(floorf(a.hy/F)+.5f)*dot;q.px.assign((size_t)q.w*q.h*4,0);
+Pointer cursor_make(int kind,int dot,float size,uint32_t team){if(kind==CUR_ACTION||kind==CUR_DEFEND){Pointer o;if(own_icon(kind,dot,size,o))return o;}
+  const float G=.8f*size;const int F=8;Pointer a=smooth(kind,G*F,team),q;const int n=a.w/F;q.w=q.h=n*dot;q.hx=(floorf(a.hx/F)+.5f)*dot;q.hy=(floorf(a.hy/F)+.5f)*dot;q.px.assign((size_t)q.w*q.h*4,0);
   for(int y=0;y<n;y++)for(int x=0;x<n;x++){float c[3]={0,0,0},A=0;for(int j=0;j<F;j++)for(int i=0;i<F;i++){const uint8_t*p=&a.px[4*((size_t)(y*F+j)*a.w+x*F+i)];for(int k=0;k<3;k++)c[k]+=p[k]*(p[3]/255.f);A+=p[3]/255.f;}if(A<F*F*.5f)continue;
       float m=0;for(int k=0;k<3;k++){c[k]/=A;m=std::max(m,c[k]);}static const float L[7]={14,62,108,152,196,232,255};float to=L[0];for(float l:L)if(fabsf(l-m)<fabsf(to-m))to=l;uint8_t o[4]={0,0,0,255};for(int k=0;k<3;k++)o[k]=(uint8_t)std::min(255.f,c[k]*to/std::max(1.f,m));
       for(int j=0;j<dot;j++)for(int i=0;i<dot;i++)memcpy(&q.px[4*((size_t)(y*dot+j)*q.w+x*dot+i)],o,4);}

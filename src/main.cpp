@@ -101,17 +101,28 @@ static void wheel(CPU*c,float d,float mx,float my){if(!cam_ready(c)||!d)return;f
   int w,h;winsize(&w,&h);bool land=ori<2;float gx=(mx-x0)/s,gy=(my-y0)/s;float cx=(land?g_lh:g_lw)/2.f,cy=(land?g_lw:g_lh)/2.f;
   float k=(z-g_zoom_want)/g_zoom;cam_move(c,(gx-cx)*k,(gy-cy)*k);}
 // ---- the pointer: ours instead of the system's while we have the keyboard, and kept inside the window
-static bool lockMouse=true,ownCursor=true;static int cursorKind=CUR_ARROW;static bool cursorOn=false;static uint64_t movedAt=0;
+static bool lockMouse=true,ownCursor=true,hardware=true;static int sysSet=-1;bool cursor_wanted();static int cursorKind=CUR_ARROW;static bool cursorOn=false;static uint64_t movedAt=0;
 static void pointer(CPU*c){bool f=(SDL_GetWindowFlags(W)&SDL_WINDOW_INPUT_FOCUS)!=0;
 #ifdef ROBO_TEST
   f|=fakeX>=0;
 #endif
   static int grab=-1,hide=-1;int g=f&&lockMouse;if(g!=grab){grab=g;SDL_SetWindowMouseGrab(W,g?SDL_TRUE:SDL_FALSE);}
-  int w,h;winsize(&w,&h);float x,y;mousepos(x,y);bool in=x>=0&&y>=0&&x<w&&y<h;cursorOn=ownCursor&&f&&in;if((int)cursorOn!=hide){hide=cursorOn;SDL_ShowCursor(cursorOn?SDL_DISABLE:SDL_ENABLE);}if(!cursorOn||w<1||h<1)return;
+  int w,h;winsize(&w,&h);float x,y;mousepos(x,y);bool in=x>=0&&y>=0&&x<w&&y<h;const bool mine=ownCursor&&cursor_wanted();cursorOn=mine&&f&&in;if(!mine&&sysSet>=0){sysSet=-1;SDL_SetCursor(SDL_GetDefaultCursor());}if((int)cursorOn!=hide){hide=cursorOn;SDL_ShowCursor(cursorOn&&!hardware?SDL_DISABLE:SDL_ENABLE);}if(!cursorOn||w<1||h<1)return;
   if(mid)cursorKind=CUR_GRAB;else if(ui_active()){int u=ui_hover(x/w,y/h);cursorKind=u==2?CUR_GRAB:u?CUR_HAND:CUR_ARROW;}else{float bx,by,x0,y0,u;gl_map(w,h,ori,x,y,bx,by);gl_fit(w,h,ori,x0,y0,u);cursorKind=hover(c,bx,by,(x-x0)/u,(y-y0)/u);}}
-static bool pointerMoved(){return cursorOn&&now_ns()-movedAt<400000000ull;}
-static void drawPointer(int w,int h){if(!cursorOn)return;if(g_verbose){static int k=-1;if(k!=cursorKind)logf_("pointer %d",k=cursorKind);}static std::map<int,Pointer> all;static int last=-1;static int lk=0;static uint32_t lt=0;int k=std::max(1,(int)lrintf(std::min(w,h)/480.f));if(std::min(w,h)>=600)k=std::max(2,k);uint32_t team=g_new.on?TEAMRGB[g_new.s[g_new.local].color&7]:0x3cc83cu;if(k!=lk||team!=lt){all.clear();last=-1;lk=k;lt=team;}
-  if(!all.count(cursorKind))all[cursorKind]=cursor_make(cursorKind,k,team);const Pointer&p=all[cursorKind];float x,y;mousepos(x,y);float X=floorf(x-p.hx+.5f),Y=floorf(y-p.hy+.5f);gl_overlay(p.px.data(),p.w,p.h,last!=cursorKind,X/w,Y/h,(X+p.w)/w,(Y+p.h)/h,1);last=cursorKind;}
+// The finished pointer pictures are handed to the system, which moves them on its own: as fast as the screen can, however long the
+// game takes for a frame. Only if it refuses do we paint the pointer ourselves.
+static bool pointerMoved(){return cursorOn&&!hardware&&now_ns()-movedAt<400000000ull;}
+static void drawPointer(int w,int h){if(!cursorOn)return;if(g_verbose){static int k=-1;if(k!=cursorKind)logf_("pointer %d",k=cursorKind);}
+  static std::map<int,Pointer> all;static std::map<int,SDL_Cursor*> sys;static int last=-1;int&set=sysSet;static int lk=0;static uint32_t lt=0;int k=std::max(1,(int)lrintf(std::min(w,h)/480.f));if(std::min(w,h)>=600)k=std::max(2,k);uint32_t team=g_new.on?TEAMRGB[g_new.s[g_new.local].color&15]:0x3cc83cu;
+  if(k!=lk||team!=lt){if(!sys.empty())SDL_SetCursor(SDL_GetDefaultCursor());for(auto&q:sys)SDL_FreeCursor(q.second);sys.clear();all.clear();last=set=-1;lk=k;lt=team;}
+  const float want=k*2/3.f;const int dot=std::max(std::min(k,2),(int)lrintf(want)); // screen pixels per dot; the drawing gets fewer dots if they are too large
+  if(!all.count(cursorKind))all[cursorKind]=cursor_make(cursorKind,dot,want/dot,team);Pointer&p=all[cursorKind];
+#ifdef ROBO_TEST
+  if(!getenv("ROBO_SYSPTR"))hardware=false;
+#endif
+  if(hardware){if(set==cursorKind)return;if(!sys.count(cursorKind)){SDL_Surface*f=SDL_CreateRGBSurfaceWithFormatFrom(p.px.data(),p.w,p.h,32,p.w*4,SDL_PIXELFORMAT_RGBA32);SDL_Cursor*q=f?SDL_CreateColorCursor(f,std::min(p.w-1,std::max(0,(int)p.hx)),std::min(p.h-1,std::max(0,(int)p.hy))):nullptr;if(f)SDL_FreeSurface(f);if(!q){logf_("system pointer: %s",SDL_GetError());hardware=false;SDL_ShowCursor(SDL_DISABLE);}else sys[cursorKind]=q;}
+    if(hardware){SDL_SetCursor(sys[cursorKind]);SDL_ShowCursor(SDL_ENABLE);set=cursorKind;if(g_verbose)logf_("system pointer %d, %dx%d",set,p.w,p.h);return;}}
+  float x,y;mousepos(x,y);float X=floorf(x-p.hx+.5f),Y=floorf(y-p.hy+.5f);gl_overlay(p.px.data(),p.w,p.h,last!=cursorKind,X/w,Y/h,(X+p.w)/w,(Y+p.h)/h,1);last=cursorKind;}
 static void present(bool fresh);
 bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
     case SDL_QUIT:quit=true;break;

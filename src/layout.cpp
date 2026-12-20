@@ -26,7 +26,10 @@ OVERRIDE(d1d70){uint32_t p=A1;int x=S32(p),y=S32(p+4),x2=S32(p+8),y2=S32(p+12);i
 // ---- which window does an element record belong to?
 struct Win{uint32_t a,b;std::string name;bool mission;};static std::vector<Win> wins;
 static const std::set<std::string> MIS={"FlagButtons","HeroSelectedState","HQSelectedState","CYSelectedState","TurretSelectedState","HFSelectedState","ConstrSlotState","ResearchState","MissionMap","Minimap","InfoPanel","PausePanelSP","PausePanelMP","CommonMissionUI","CommonInvertedMissionUI","DIALOG","DIALOG_Tutorial","NOTIFY","Objectives"};
-void ui_loaded(uint32_t p,uint32_t n){static uint32_t base=0,got=0;if(!got)base=p;got+=n;if(got!=153392)return;got=0;wins.clear();uint32_t o=base+4;for(uint32_t i=0;i<R32(base);i++){uint32_t sz=R32(o+8);std::string nm=gs(o+R32(o+4));wins.push_back({o,o+sz,nm,MIS.count(nm)!=0});o+=sz;}if(g_verbose)logf_("ui table at %x, %zu windows",base,wins.size());}
+void ui_loaded(uint32_t p,uint32_t n){static uint32_t base=0,got=0;if(!got)base=p;got+=n;if(got!=153392)return;got=0;
+  // PC: nothing vibrates, so the second box of the options switches our mouse pointer. Its label has room for nine letters
+  if(g_pc){static const char was[10]="Vibration",now[10]="Cursor";for(uint32_t q=base;q+40<base+153392;q+=4){uint32_t k=0;while(k<10&&R32(q+4*k)==(uint8_t)was[k])k++;if(k==10)for(k=0;k<10;k++)W32(q+4*k,(uint8_t)now[k]);}}
+  wins.clear();uint32_t o=base+4;for(uint32_t i=0;i<R32(base);i++){uint32_t sz=R32(o+8);std::string nm=gs(o+R32(o+4));wins.push_back({o,o+sz,nm,MIS.count(nm)!=0});o+=sz;}if(g_verbose)logf_("ui table at %x, %zu windows",base,wins.size());}
 static Win*winof(uint32_t a){for(auto&w:wins)if(a>=w.a&&a<w.b)return &w;return nullptr;}
 // element rectangle relative to the screen centre + edge anchors (1 left, 2 right, 4 top, 8 bottom) -> screen rectangle
 static const int PARK=3000; // PC: the small panels live up here, out of everything's way; see panels() below
@@ -218,16 +221,24 @@ void dbg_info(){uint32_t m=mission(),ui=m+0x2f0c+36;logf_("mission %x state %d n
 void gl_where(float x,float y,float&bx,float&by);
 struct Hot{float x0,y0,x1,y1;uint32_t b,top;};static std::vector<Hot> hot,hotNext;
 extern "C" void g_bb0e0(CPU*);OVERRIDE(bb0e0){if(g_pc){uint32_t b=A0;if(R8(b+0x34)&&R32(b+0x28)){const char*n=gs(R32(b+0x28));if(!strcmp(n,"Action"))flagKind=CUR_ACTION;else if(!strcmp(n,"Defend"))flagKind=CUR_DEFEND;}Hot h;gl_where((float)S32(b+4),(float)S32(b+8),h.x0,h.y0);gl_where((float)S32(b+12),(float)S32(b+16),h.x1,h.y1);if(h.x0>h.x1)std::swap(h.x0,h.x1);if(h.y0>h.y1)std::swap(h.y0,h.y1);h.b=b;h.top=0;if(!R8(b+0x24))hotNext.push_back(h);}g_bb0e0(c);}
+// the box in the options ("Vibration" in the original): the first of its two pictures, the one with the tick
+bool cursor_wanted(){uint32_t s=R32(0x10390c);return !s||R8(s+9)==0;}
 void hover_frame(){hot.swap(hotNext);hotNext.clear();}
 // bx,by on the game's own screen, wx,wy from the window's corner, both in game units
 int hover(CPU*c,float bx,float by,float wx,float wy){if(hot.empty()&&!live())return CUR_ARROW;bool l=live();std::string top;if(!hot.empty()){Win*w=winof(R32(hot.back().b+0x30));if(w)top=w->name;}
   int panel=-1;if(l){for(int i=2;i>=0&&panel<0;i--){if(i==2&&!paused())continue;Place r=place(i);bool in=bx>=r.x&&by>=r.y&&bx<r.x+r.w*r.s&&by<r.y+r.h*r.s;if(i==0&&in)in=landscape_?bx>=g_lw-r.cut:by<r.cut;if(in)panel=i;}}
   for(size_t i=hot.size();i--;){auto&h=hot[i];Win*w=winof(R32(h.b+0x30));const std::string nm=w?w->name:"";if(l?paused()&&nm.compare(0,10,"PausePanel"):nm!=top)continue;if(l&&panel>=0&&w&&nm.compare(0,10,"PausePanel")&&nm!="InfoPanel")continue;if(bx>=h.x0&&bx<h.x1&&by>=h.y0&&by<h.y1)return CUR_HAND;}
   if(!l||paused()||talking(c))return CUR_ARROW;if(panel>=0)return panel==1?CUR_MOVE:CUR_ARROW;
-  uint32_t m=mission(),st=R32(m+0x12a68),vt=st?R32(st):0;if(vt==0xf8a64)return flagKind;if(vt==0xf89f4&&R8(st+0x38))return CUR_ENEMY;if(vt<0xf7000||vt>0xfc000)return CUR_ARROW;
-  uint32_t v=m+160;float W=g_lh,H=g_lw,cx,cy;if(!landscape_)std::swap(W,H);viewCentre(v,cx,cy);int X=(int)lrintf(cx+(wx-W/2)*g_zoom),Y=(int)lrintf(cy+(wy-H/2)*g_zoom);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return CUR_ARROW;
+  uint32_t m=mission(),st=R32(m+0x12a68),vt=st?R32(st):0;if(vt<0xf7000||vt>0xfc000)return CUR_ARROW;
+  // the red target only means "attack this": while placing an attack flag, or with a hero chosen
+  const bool placing=vt==0xf8a64,hero=vt==0xf89f4;const int none=placing?flagKind:CUR_ARROW;
+#ifdef ROBO_TEST
+  if(g_verbose){static uint32_t k=0;if(k!=vt)logf_("pointer state %x",k=vt);}
+#endif
+  uint32_t v=m+160;float W=g_lh,H=g_lw,cx,cy;if(!landscape_)std::swap(W,H);viewCentre(v,cx,cy);int X=(int)lrintf(cx+(wx-W/2)*g_zoom),Y=(int)lrintf(cy+(wy-H/2)*g_zoom);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return none;
   static uint32_t t=0;if(!t)t=gmalloc(32);call(c,0x5602c,{st,(uint32_t)X,(uint32_t)Y,t});uint32_t me=call(c,0x41c54,{}),u=R32(t),b=R32(t+8),d=R32(t+16),p=R32(t+24),own=u?R32(u+780):b?R32(b+48):p?R32(p+40):0;
-  if(!u&&!b&&!p&&!d)return CUR_ARROW;if(own==me)return p&&!u&&!b?CUR_BUILD:CUR_HAND;if(own&&(u||b)&&call(c,0x49158,{me,own})==1)return CUR_ENEMY;return CUR_LOOK;}
+  const bool enemy=own&&own!=me&&(u||b)&&call(c,0x49158,{me,own})==1;if(enemy&&(hero||(placing&&flagKind==CUR_ACTION)))return CUR_ENEMY;
+  if(placing||(!u&&!b&&!p&&!d))return none;if(own==me)return p&&!u&&!b?CUR_BUILD:CUR_HAND;return CUR_LOOK;}
 // ---- keys that press buttons. They do it like a finger: down, a moment later up, so everything sounds and moves as usual
 void touch_event(CPU*c,int phase,float x,float y);
 struct Press{std::string name;int stage;uint64_t at;float x,y;};static std::vector<Press> presses;

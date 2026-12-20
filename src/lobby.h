@@ -10,4 +10,4 @@ bool ui_back();                                   // Escape
 void ui_draw(int w,int h);                        // after the game's picture
 void ui_toast(const std::string&s);               // a line of text over the battlefield
 void ui_menu_rect(const char*window,int y2,float cx,float cy,bool upright); // where the game put its Back button
-GenMap&lobby_map(int map,uint32_t seed,int players,const int*owner,bool&ok); // the finished map (waits for it)
+GenMap&lobby_map(int map,uint32_t seed,int players,int gen,const int*owner,bool&ok); // the finished map (waits for it)

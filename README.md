@@ -31,8 +31,8 @@ PC controls in a mission:
 
 The unit panel (top right) and the map (bottom left) lie on top of the battlefield, and the camera can go a little past the map edges; `panels=` in `robocalypse.ini` sets their size.
 The game draws its own pointer, which shows what a click would do: a hand on buttons and your own things, a wrench on your empty pads, an eye on things you can only look at,
-a crosshair on enemies, the arrow or shield while you place Action or Defend, four arrows on the map. The mouse stays inside the window while the game is in front (Alt+Tab frees it).
-`cursor=windows` and `lockmouse=0` in `robocalypse.ini` turn these off.
+a red crosshair on enemies when a hero is chosen or while you place an Action flag, the arrow or shield while you place Action or Defend, four arrows on the map. It moves at the full rate of the screen. The mouse stays inside the window while the game is in front (Alt+Tab frees it).
+The "Cursor" box in Options (it says "Vibration" on phones) switches back to the normal Windows pointer; `cursor=windows` in `robocalypse.ini` does too, and `lockmouse=0` lets the mouse leave the window.
 
 Saves are in the `save` folder. Settings are in `robocalypse.ini`.
 
@@ -63,6 +63,7 @@ Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged
 * Every map is built from a random seed out of one of the 18 originals, as large as the number of players needs
   (2 players: one and a half times the original area, 8: four times, 16: eight times). Left and right are exact mirror
   images; top and bottom match closely (objects cannot be drawn upside down). "Shuffle" makes another one.
+* "Maps v2" (the host's button next to Shuffle): everybody starts at the edge of the map, the corners first, in a base like the original map's, walls and trees included. "Maps v1" spreads the starting places over the whole map as before.
 * The unit limit starts as in the original and rises by 6 with every captured flag. There is no maximum.
 * Every starting base has the same 3 to 5 building pads and the same 3 or 4 scrap heaps, and never a battery. The first neutral flag on
   the way out of each base always has one. Whoever holds the flag is paid its batteries automatically.

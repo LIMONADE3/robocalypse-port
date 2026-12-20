@@ -6,7 +6,7 @@
 namespace match{
 enum Role{NONE,HOST,CLIENT};
 struct Found{std::string name;int players,room,map;bool playing;uint32_t ip;uint16_t port;uint64_t seen;};
-struct Lobby{int map=1;uint32_t seed=1;NewSlot s[MAXP];int mine=0;};
+struct Lobby{int map=1;int gen=2;uint32_t seed=1;NewSlot s[MAXP];int mine=0;};
 Role role();const Lobby&lobby();const std::vector<Found>&found();
 std::string notice();                                   // why we are back where we are, empty = nothing to say
 void clear_notice();
@@ -18,7 +18,7 @@ bool join_address(const std::string&ip);                // join a game whose add
 bool other_version();                                   // somebody close by uses a version we cannot play with
 std::vector<uint32_t> nearby();                         // addresses of devices that answered lately
 struct Iface{uint32_t ip,mask;};std::vector<Iface> ifaces(); // our own network connections
-void set_map(int map,uint32_t seed);void cycle_slot(int i);bool set_color(int slot,int color);bool set_team(int slot,int team);bool set_place(int slot,int place);  // slot = mine, or a computer's for the host
+void set_map(int map,uint32_t seed);void set_gen(int gen);void cycle_slot(int i);bool set_color(int slot,int color);bool set_team(int slot,int team);bool set_place(int slot,int place);  // slot = mine, or a computer's for the host
 void places(const Lobby&l,int*place);                   // per slot: the starting place, -1 for empty slots
 int players(const Lobby&l);
 int order(const Lobby&l,int*slots);                     // the players in the order the map gives them places: team mates next to each other

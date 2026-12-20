@@ -11,9 +11,10 @@ struct GenMap{struct Mark{int x,y,t;};int w=0,h=0,cw=0,ch=0,score=0,newTiles=0;s
 // owner[place] = player 1..16 or 0: fills in gameplay, marks and the two small pictures
 void mapseat(GenMap&m,const int*owner);
 // the usual places for this many players: place[player-1]
-void mapplaces(uint32_t seed,int players,int*place);
+void mapplaces(uint32_t seed,int players,int gen,int*place);
 int maptier(int players);                                // 2, 4 .. 16: maps are made for this many players
 int mapspots(int players);                               // starting places in each quarter of the map
-std::vector<int> mapring(int spots);                     // all places, neighbours next to each other
+std::vector<int> mapring(int spots,int gen);                     // all places, neighbours next to each other
 // id 1..18; nobody has a place yet afterwards. rd reads a file of the original map's folder
-bool mapgen(int id,uint32_t seed,int players,int tries,const std::function<bool(const std::string&,std::vector<uint8_t>&)>&rd,GenMap&out);
+// gen 1: starting places spread over the whole map; 2: along its edges and in the corners
+bool mapgen(int id,uint32_t seed,int players,int gen,int tries,const std::function<bool(const std::string&,std::vector<uint8_t>&)>&rd,GenMap&out);
