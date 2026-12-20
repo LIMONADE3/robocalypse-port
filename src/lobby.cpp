@@ -49,7 +49,11 @@ static void stone(R4 r){frame(ui(19),{13,13,238,271},r,24,.6f);}
 static void inset(R4 r){box({r.x+2,r.y+2,r.w-4,r.h-4},0x0c1410,.62f);uint32_t e=0x6d8f8a;box({r.x+2,r.y+1,r.w-4,1},e,.8f);box({r.x+2,r.y+r.h-2,r.w-4,1},e,.8f);box({r.x+1,r.y+2,1,r.h-4},e,.8f);box({r.x+r.w-2,r.y+2,1,r.h-4},e,.8f);}
 static void title(const std::string&t){float w=std::min(W-70,std::max(170.f,width(t,.85f)+60));frame(ui(21),{16,14,383,93},{(W-w)/2,3,w,36},30,.36f);text(t,W/2,21,std::min(.85f,(w-40)/std::max(1.f,width(t,1))),1);}
 static void back(){const Img&m=ui(6);float k=std::max(W,H)/480;pic(m,{0,0,480,480},{(W-480*k)/2,(H-480*k)/2,480*k,480*k});}
-static void swatch(R4 r,int col,bool dim=false){float a=dim?.3f:1;box({r.x,r.y,r.w,r.h},0x101010,1);box({r.x+1.5f,r.y+1.5f,r.w-3,r.h-3},TEAMRGB[col],a);box({r.x+1.5f,r.y+1.5f,r.w-3,(r.h-3)*.42f},0xffffff,.22f*a);}
+// the flag this colour flies in the battle: lamps and sign, without the stand
+static void flag(R4 r,int col,float alpha){newmode_art();static const char*const N[8]={"CP_Green","CP_Red","CP_Yellow","CP_Blue","CP_Oran","CP_Brow","CP_Teal","CP_Purp"};struct At{bool ok=false;float x=0,y=0;};static At at[8];At&t=at[col&7];
+  if(!t.ok){std::vector<uint8_t> b;if(!vfs_read(APPDIR+std::string("/data/graphics/")+N[col&7],b)||b.size()<40+3*16)return;size_t o=40+2*16;t.x=b[o]|b[o+1]<<8;t.y=b[o+2]|b[o+3]<<8;t.ok=true;} // third picture: lamps lit
+  float h=r.h,w=h*38/28;if(w>r.w){w=r.w;h=w*28/38;}pic(art(DB+"wiianimsetstex/pvr/"+(col<4?"9":"13")+".pvr"),{t.x,t.y,38,28},{r.x+(r.w-w)/2,r.y+(r.h-h)/2,w,h},alpha);}
+static void swatch(R4 r,int col,bool dim=false){float a=dim?.3f:1;box({r.x,r.y,r.w,r.h},0x101010,1);box({r.x+1.5f,r.y+1.5f,r.w-3,r.h-3},TEAMRGB[col],a);box({r.x+1.5f,r.y+1.5f,r.w-3,(r.h-3)*.42f},0xffffff,.22f*a);if(r.h>=14)flag({r.x+2.5f,r.y+2,r.w-5,r.h-4},col,dim?.45f:1);}
 // ---------------------------------------------------------------- map names and previews
 static std::string mapname(int id){static std::vector<std::string> n;if(n.empty()){n.push_back("");std::vector<uint8_t> b;if(vfs_read(APPDIR+DB+"mpmaps.bin",b)){std::string cur,last;for(size_t i=0;i+4<=b.size();i+=4){uint32_t v=u4(b,i);if(v>=32&&v<127)cur+=(char)v;else{if(cur.size()>2){if(cur.compare(0,5,"Mode:")==0)n.push_back(last);last=cur;}cur.clear();}}}}
   return id>=1&&id<(int)n.size()?n[id]:"Map "+std::to_string(id);}
@@ -80,7 +84,7 @@ static void drawLobby(){auto&L=match::lobby();bool host=match::role()==match::HO
   R4 a,b;if(wide){float w=std::min(W-12,520.f),x=(W-w)/2;a={x,42,w*.56f,H-42-48};b={x+w*.56f+4,42,w*.44f-4,H-42-48};}else{float w=std::min(W-10,400.f),x=(W-w)/2,h=std::min(H-42-48-4-156.f,310.f);a={x,42,w,h};b={x,46+h,w,std::min(H-42-48-4-h,200.f)};}
   stone(a);stone(b);float rh=(a.h-18)/8;
   for(int i=0;i<8;i++){auto&s=L.s[i];R4 r={a.x+9,a.y+9+i*rh,a.w-18,rh-2};box(r,i==L.mine&&s.kind?0x58786a:0x101814,s.kind?.62f:.35f);float my=r.y+r.h/2,q=std::min(.62f,rh/44);
-    if(s.kind){float z=r.h-4;R4 sw={r.x+3,r.y+2,z*1.25f,z};swatch(sw,s.color);bool mine=i==L.mine||(host&&s.kind==2);if(mine&&!run){text("v",sw.x+sw.w/2,my,q*.8f,1);hit({r.x,r.y,z*1.25f+22,r.h},B_SWATCH+i);}text(fit(s.name,q,r.w*.5f),sw.x+sw.w+8,my,q);
+    if(s.kind){float z=r.h-4;R4 sw={r.x+3,r.y+2,z*1.25f,z};swatch(sw,s.color);bool mine=i==L.mine||(host&&s.kind==2);if(mine&&!run){hit({r.x,r.y,z*1.25f+22,r.h},B_SWATCH+i);}text(fit(s.name,q,r.w*.5f),sw.x+sw.w+8,my,q);
       if(s.kind==2&&edit){R4 x={r.x+r.w-58,r.y,56,r.h};box(x,held==B_SLOT+i?0xa0a0a0:0x3a3a70,.7f);text("Remove",x.x+28,my,q*.72f,1);hit(x,B_SLOT+i);}else if(i==L.mine)text("You",r.x+r.w-8,my,q*.85f,2,0x9af0b0);else if(i==0)text("Host",r.x+r.w-8,my,q*.85f,2,0xc8c8c8);}
     else{text("Open",r.x+12,my,q*.9f,0,0x8f9a94);if(edit){R4 x={r.x+r.w-104,r.y,102,r.h};box(x,held==B_SLOT+i?0xa0a0a0:0x4a6a4a,.7f);text("Add computer",x.x+51,my,q*.72f,1);hit(x,B_SLOT+i);}}}
   // the map
