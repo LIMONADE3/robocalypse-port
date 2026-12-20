@@ -6,7 +6,7 @@
 namespace match{
 enum Role{NONE,HOST,CLIENT};
 struct Found{std::string name;int players,room,map;bool playing;uint32_t ip;uint16_t port;uint64_t seen;};
-struct Lobby{int map=1;uint32_t seed=1;NewSlot s[8];int mine=0;};
+struct Lobby{int map=1;uint32_t seed=1;NewSlot s[MAXP];int mine=0;};
 Role role();const Lobby&lobby();const std::vector<Found>&found();
 std::string notice();                                   // why we are back where we are, empty = nothing to say
 void clear_notice();
@@ -20,6 +20,7 @@ std::vector<uint32_t> nearby();                         // addresses of devices 
 struct Iface{uint32_t ip,mask;};std::vector<Iface> ifaces(); // our own network connections
 void set_map(int map,uint32_t seed);void cycle_slot(int i);bool set_color(int slot,int color);bool set_team(int slot,int team);bool set_place(int slot,int place);  // slot = mine, or a computer's for the host
 void places(const Lobby&l,int*place);                   // per slot: the starting place, -1 for empty slots
+int players(const Lobby&l);
 int order(const Lobby&l,int*slots);                     // the players in the order the map gives them places: team mates next to each other
 bool sides();                                           // are there two sides at least?
 bool start();                                           // host: needs two sides

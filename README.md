@@ -23,10 +23,11 @@ PC controls in a mission:
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
 | F9 | let the mouse leave the window / keep it inside |
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
-| Z | Action (attack) flag, then click where |
-| X | Defend flag, then click where |
-| C | Clear flags |
-| Esc | pause menu, and back |
+| Z, X, C | nothing chosen: Action (attack) flag, Defend flag, then click where; clear flags |
+| Z, X, C, V, B, N | a building chosen: make the first, second ... unit or hero, from left to right, lowest row first. An empty pad: show that building, press again to build it. A hero chosen: use its abilities |
+| 1, 2 | choose the first / second hero |
+| H | go to the headquarters and choose it |
+| Esc | press the X at the right edge while there is one, otherwise the pause menu, and back |
 
 The unit panel (top right) and the map (bottom left) lie on top of the battlefield, and the camera can go a little past the map edges; `panels=` in `robocalypse.ini` sets their size.
 The game draws its own pointer, which shows what a click would do: a hand on buttons and your own things, a wrench on your empty pads, an eye on things you can only look at,
@@ -56,9 +57,11 @@ there are side borders. Players with different screens can play each other.
 ## Multiplayer: New and Classic
 Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged. **New** has its own lobby:
 
-* 2 to 8 players, people and computers in any mix. Colors: green, red, yellow, blue, orange, brown, teal, purple. Tap the
+* 2 to 16 players, people and computers in any mix. Colors: green, red, yellow, blue, orange, brown, teal, purple, toxic, black, pink,
+  white, sky, forest, sand, indigo. Tap the
   color next to your name to change it; a color somebody has cannot be taken.
-* Every map is built from a random seed out of one of the 18 originals, with four times the area. Left and right are exact mirror
+* Every map is built from a random seed out of one of the 18 originals, as large as the number of players needs
+  (2 players: one and a half times the original area, 8: four times, 16: eight times). Left and right are exact mirror
   images; top and bottom match closely (objects cannot be drawn upside down). "Shuffle" makes another one.
 * The unit limit starts as in the original and rises by 6 with every captured flag. There is no maximum.
 * Every starting base has the same 3 to 5 building pads and the same 3 or 4 scrap heaps, and never a battery. The first neutral flag on
@@ -67,7 +70,7 @@ Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged
   map, see what the others see and win together; whoever loses the headquarters stays in the battle until the whole team is beaten.
 * The building pads of a base belong to whoever holds its flag, so a conquered base can be built on.
 * The list in the pause menu shows unit numbers only for yourself and your team mates.
-* Starting places: the lobby's map shows all eight. The host drags flags to move or swap players, everybody else taps a free square.
+* Starting places: the lobby's map shows all of them (4 to 16). The host drags flags to move or swap players, everybody else taps a free square.
 * One hero at a time; a second one once your flags allow 20 units.
 * The last headquarters standing wins, on every map (some originals can also be won by holding control points).
 * Whoever leaves is replaced by the computer. The host's device passes everybody's orders on: if the host only leaves the

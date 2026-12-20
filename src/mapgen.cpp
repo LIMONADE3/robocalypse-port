@@ -1,9 +1,11 @@
-// "New" mode maps: each multiplayer map gets a random, left/right symmetrical version with four times the area.
+// "New" mode maps: each multiplayer map gets a random, left/right symmetrical version whose size follows the number of players
+// (eight players: four times the original area, sixteen: eight times).
 // The quarter in the upper left is stitched from pieces of the original picture along least visible seams (graph cut),
 // the rest are its mirror images. Integer arithmetic only: every player builds the very same map from the same seed.
 #include "mapgen.h"
 #include <string.h>
 #include <stdlib.h>
+
 #include <algorithm>
 typedef std::vector<uint8_t> Bytes;
 static uint32_t w4(const Bytes&b,size_t o){return o+4<=b.size()?b[o]|b[o+1]<<8|b[o+2]<<16|(uint32_t)b[o+3]<<24:0;}
@@ -36,16 +38,16 @@ struct Flow{struct E{int to,c;};std::vector<E> e;std::vector<std::vector<int>> g
   std::vector<uint8_t> side(int s){std::vector<uint8_t> v(g.size(),0);std::vector<int> q{s};v[s]=1;for(size_t i=0;i<q.size();i++)for(int k:g[q[i]])if(e[k].c>0&&!v[e[k].to]){v[e[k].to]=1;q.push_back(e[k].to);}return v;}};
 static const int INF=100000000;
 struct Pt{int x,y;};
-struct Gen{const Src&s;Rng r;int W,H;std::vector<Lab> q;std::vector<uint8_t> prot;Flow fl;
-  Gen(const Src&S,uint32_t seed):s(S),r{seed?seed:1},W(S.W),H(S.H),q((size_t)S.W*S.H),prot((size_t)S.W*S.H,0){}
+struct Gen{const Src&s;Rng r;int W,H,SW,SH;std::vector<Lab> q;std::vector<uint8_t> prot;Flow fl;
+  Gen(const Src&S,uint32_t seed,int w,int h):s(S),r{seed?seed:1},W(w),H(h),SW(S.W),SH(S.H),q((size_t)w*h),prot((size_t)w*h,0){}
   Lab&at(int x,int y){return q[(size_t)y*W+x];}
-  Lab src(int x,int y,int dx,int dy,int f){int sx=x+dx;if(f)sx=W-1-sx;return{(int16_t)sx,(int16_t)(y+dy),(uint8_t)f};}
+  Lab src(int x,int y,int dx,int dy,int f){int sx=x+dx;if(f)sx=SW-1-sx;return{(int16_t)sx,(int16_t)(y+dy),(uint8_t)f};}
   // cost of pasting the rectangle; the inner part (core) must come from the new piece. Applies it when go is set.
   // plain ground may go anywhere but over the row where both halves meet
-  bool lock(int X,int Y){return mask?Y>=H-2:prot[(size_t)Y*W+X]!=0;}
+  bool filling=false;bool lock(int X,int Y){return filling?false:mask?Y>=H-2:prot[(size_t)Y*W+X]!=0;}
   const std::vector<uint8_t>*mask=nullptr; // instead of the core rectangle: exactly these cells
   long long paste(int x0,int y0,int x1,int y1,int cx0,int cy0,int cx1,int cy1,int dx,int dy,int f,bool go){int w=x1-x0+1,h=y1-y0+1,S=w*h,T=S+1;fl.init(S+2);std::vector<Lab> nl((size_t)w*h);std::vector<uint8_t> ok((size_t)w*h);
-    for(int y=0;y<h;y++)for(int x=0;x<w;x++){Lab l=src(x0+x,y0+y,dx,dy,f);bool in=s.in(l.x,l.y)&&l.y>=2&&l.y<=H-3;Lab p;if(in){p=s.partner(l);in=p.y>=2&&p.y<=H-3;}ok[y*w+x]=in;nl[y*w+x]=in?l:at(x0+x,y0+y);}
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){Lab l=src(x0+x,y0+y,dx,dy,f);bool in=s.in(l.x,l.y)&&l.y>=(filling&&y0+y<2?0:2)&&l.y<=SH-3;Lab p;if(in){p=s.partner(l);in=p.y>=2&&p.y<=SH-(filling&&y0+y<2?1:3);}ok[y*w+x]=in;nl[y*w+x]=in?l:at(x0+x,y0+y);}
     for(int y=0;y<h;y++)for(int x=0;x<w;x++){int X=x0+x,Y=y0+y,i=y*w+x;bool core=mask?(*mask)[(size_t)Y*W+X]!=0:X>=cx0&&X<=cx1&&Y>=cy0&&Y<=cy1;bool edge=(x==0&&X>0)||(y==0&&Y>0)||(x==w-1&&X<W-1)||(y==h-1&&Y<H-1);
       if(core&&!ok[i])return INF;if(core&&lock(X,Y))return INF;
       if(core)fl.add(i,T,INF,0);else if(edge||!ok[i]||lock(X,Y))fl.add(S,i,INF,0);
@@ -57,105 +59,122 @@ struct Gen{const Src&s;Rng r;int W,H;std::vector<Lab> q;std::vector<uint8_t> pro
     long long v=fl.run(S,T);if(go){auto sd=fl.side(S);for(int i=0;i<w*h;i++)if(!sd[i])q[(size_t)(y0+i/w)*W+x0+i%w]=nl[i];}return v;}
   // is something sliced at this cell's edge? (a tree whose other half was replaced by plain ground)
   bool sliced(int x,int y){static const int D[8]={1,0,-1,0,0,1,0,-1};Lab l=at(x,y);int o=s.obs(l);if(!o)return false;for(int k=0;k<4;k++){int X=x+D[2*k],Y=y+D[2*k+1];if(X<0||Y<0||X>=W||Y>=H)continue;Lab n=at(X,Y);int ex=l.x+(l.f?-D[2*k]:D[2*k]),ey=l.y+D[2*k+1];if(n.x==ex&&n.y==ey&&n.f==l.f)continue;
-      int e=3;if(ex>=0&&ex<W&&ey>=0&&ey<H)e=s.obs(Lab{(int16_t)ex,(int16_t)ey,l.f});if(o&e&~s.obs(n))return true;}return false;}
+      int e=3;if(s.in(ex,ey))e=s.obs(Lab{(int16_t)ex,(int16_t)ey,l.f});if(o&e&~s.obs(n))return true;}return false;}
   int slices(){int c=0;for(int y=0;y<H;y++)for(int x=0;x<W;x++)c+=sliced(x,y);return c;}
   // put plain ground over things that were sliced
-  void heal(){std::vector<uint8_t> tried((size_t)W*H,0),m;int now=slices(),reach=99;for(int it=0;it<36&&now>0;it++){int st=-1;for(int i=0;i<W*H&&st<0;i++)if(!tried[i]&&i<W*(H-2)&&sliced(i%W,i/W))st=i;if(st<0){if(reach==5)break;reach=reach==99?9:5;std::fill(tried.begin(),tried.end(),0);continue;}
+  void heal(){std::vector<uint8_t> tried((size_t)W*H,0),m;int now=slices(),reach=99;const int its=W*H>SW*SH?36*4:36;for(int it=0;it<its&&now>0;it++){int st=-1;for(int i=0;i<W*H&&st<0;i++)if(!tried[i]&&i<W*(H-2)&&sliced(i%W,i/W))st=i;if(st<0){if(reach==5)break;reach=reach==99?9:5;std::fill(tried.begin(),tried.end(),0);continue;}
       m.assign((size_t)W*H,0);std::vector<int> qu{st};m[st]=1;tried[st]=1;int x0=st%W,x1=x0,y0=st/W,y1=y0;for(size_t i=0;i<qu.size()&&qu.size()<700;i++){int x=qu[i]%W,y=qu[i]/W;x0=std::min(x0,x);x1=std::max(x1,x);y0=std::min(y0,y);y1=std::max(y1,y);for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){int X=x+dx,Y=y+dy;if(X<0||Y<0||X>=W||Y>=H)continue;int j=Y*W+X;if(m[j]||Y>=H-2||!s.obs(q[j])||abs(X-st%W)>reach||abs(Y-st/W)>reach)continue;m[j]=1;tried[j]=1;qu.push_back(j);}}
       if(x1-x0>34||y1-y0>26)continue;int a0=std::max(0,x0-6),a1=std::min(W-1,x1+6),b0=std::max(0,y0-6),b1=std::min(H-1,y1+6);long long bc=INF;int bd[3]={0,0,0},ev=0;mask=&m;
-      for(int c=0;c<240&&ev<12;c++){int f=r.in(0,1),dx=r.in(-x0,W-1-x1),dy=r.in(2-y0,H-3-y1);bool good=true;for(int i:qu){Lab l=src(i%W,i/W,dx,dy,f);if(!s.in(l.x,l.y)||l.y<2||l.y>H-3||s.obs(l)){good=false;break;}}if(!good)continue;ev++;long long v=paste(a0,b0,a1,b1,0,0,0,0,dx,dy,f,false);if(v<bc){bc=v;bd[0]=dx;bd[1]=dy;bd[2]=f;}}
+      for(int c=0;c<240&&ev<12;c++){int f=r.in(0,1),dx=r.in(-x0,SW-1-x1),dy=r.in(2-y0,SH-3-y1);bool good=true;for(int i:qu){Lab l=src(i%W,i/W,dx,dy,f);if(!s.in(l.x,l.y)||l.y<2||l.y>SH-3||s.obs(l)){good=false;break;}}if(!good)continue;ev++;long long v=paste(a0,b0,a1,b1,0,0,0,0,dx,dy,f,false);if(v<bc){bc=v;bd[0]=dx;bd[1]=dy;bd[2]=f;}}
       if(bc<INF){std::vector<Lab> keep=q;paste(a0,b0,a1,b1,0,0,0,0,bd[0],bd[1],bd[2],true);int n=slices();if(n<now){now=n;std::fill(tried.begin(),tried.end(),0);}else q=keep;}mask=nullptr;}}
 };
-bool mapgen(int id,uint32_t seed,int tries,const std::function<bool(const std::string&,Bytes&)>&rd,GenMap&out){
+int maptier(int players){return players<=2?2:players>=16?16:(players+1)/2*2;}
+int mapspots(int players){return players<=4?1:players<=8?2:players<=12?3:4;}
+// edge length in percent of the eight player map
+static int edge(int v,int tier,int lo){static const int F[9]={0,62,76,88,100,112,122,132,141};return tier==8?v:std::max(lo,(v*F[tier/2]+200)/400*4);}
+bool mapgen(int id,uint32_t seed,int players,int tries,const std::function<bool(const std::string&,Bytes&)>&rd,GenMap&out){
   Src s;s.id=id;Bytes g,p,a,b,ta,tb,m0,m1;if(!rd("gameplaymap.bin",g)||!rd("pathfmap.bin",p)||!rd("terrain1.scr",a)||!rd("terrain2.scr",b)||!rd("terrain/0.pvr",ta)||!rd("terrain/1.pvr",tb)||!rd("minimap/0.pvr",m0)||!rd("minimap/1.pvr",m1))return false;
   if(!atlas(ta,s.a1)||!atlas(tb,s.a2))return false;
-  s.W=(int)w4(g,0);s.H=(int)w4(g,4);const int W=s.W,H=s.H;s.tw=(int)w4(a,0);s.th=(int)w4(a,4);if(s.tw!=2*W||s.th<2*H)return false;
+  s.W=(int)w4(g,0);s.H=(int)w4(g,4);const int SW=s.W,SH=s.H,tier=maptier(players),B=mapspots(players),W=edge(SW,tier,32),H=edge(SH,tier,40);const bool same=W==SW&&H==SH;const int part=(W*H*100)/(SW*SH);s.tw=(int)w4(a,0);s.th=(int)w4(a,4);if(s.tw!=2*SW||s.th<2*SH)return false;
   auto grid=[&](const Bytes&f,std::vector<uint16_t>&t){t.resize((size_t)s.tw*s.th);for(int x=0;x<s.tw;x++)for(int y=0;y<s.th;y++){size_t o=8+2*((size_t)x*s.th+y);t[(size_t)y*s.tw+x]=(uint16_t)(f[o]|f[o+1]<<8);}};grid(a,s.t1);grid(b,s.t2);
-  s.blk.resize((size_t)W*H);s.ob.resize((size_t)W*H);s.sm.resize((size_t)W*H*48);
-  for(int y=0;y<H;y++)for(int x=0;x<W;x++){size_t i=(size_t)y*W+x;s.blk[i]=w4(p,16+4*((size_t)H*(x>>4)+y))>>(x&15)&1;int c2=0;int sum[48]={0};for(int v=0;v<16;v++)for(int u=0;u<16;u++){uint32_t c=s.pix(x*16+u,y*16+v);int k=((v>>2)*4+(u>>2))*3;sum[k]+=c&255;sum[k+1]+=c>>8&255;sum[k+2]+=c>>16&255;c2+=s.l2(x*16+u,y*16+v);}
+  s.blk.resize((size_t)SW*SH);s.ob.resize((size_t)SW*SH);s.sm.resize((size_t)SW*SH*48);
+  for(int y=0;y<SH;y++)for(int x=0;x<SW;x++){size_t i=(size_t)y*SW+x;s.blk[i]=w4(p,16+4*((size_t)SH*(x>>4)+y))>>(x&15)&1;int c2=0;int sum[48]={0};for(int v=0;v<16;v++)for(int u=0;u<16;u++){uint32_t c=s.pix(x*16+u,y*16+v);int k=((v>>2)*4+(u>>2))*3;sum[k]+=c&255;sum[k+1]+=c>>8&255;sum[k+2]+=c>>16&255;c2+=s.l2(x*16+u,y*16+v);}
     for(int k=0;k<48;k++)s.sm[i*48+k]=(int16_t)(sum[k]/16);s.ob[i]=s.blk[i]||c2>24;}
   // where the original bases are
   std::vector<Pt> hq;{uint32_t o=w4(g,4*5);int n=(int)w4(g,o);for(int i=0;i<n;i++)hq.push_back({(int)w4(g,o+4+28*i),(int)w4(g,o+8+28*i)});}
   struct Hit{int blocked;};GenMap best;int bestScore=-1000000;bool good=false;
-  for(int att=0;att<tries;att++){Gen G(s,seed*2654435761u+0x9e37u*(uint32_t)(att+1)+(uint32_t)id*7919u);Rng&r=G.r;for(int i=0;i<8;i++)r.next();
-    int f0=r.in(0,1);for(int y=0;y<H;y++)for(int x=0;x<W;x++)G.at(x,y)=G.src(x,y,0,0,f0);
+  for(int att=0;att<tries;att++){Gen G(s,seed*2654435761u+0x9e37u*(uint32_t)(att+1)+(uint32_t)id*7919u+(uint32_t)(tier-8)*104729u,W,H);Rng&r=G.r;for(int i=0;i<8;i++)r.next();
+    int f0=r.in(0,1);const int x1st=std::min(W,SW),y1st=std::min(H,SH-2);for(int y=0;y<H;y++)for(int x=0;x<W;x++)G.at(x,y)=G.src(std::min(x,x1st-1),std::min(y,y1st-1),0,0,f0);
+    if(W>SW||H>y1st){ // larger than the original: more pieces of it, joined where it shows least
+      G.filling=true;std::vector<uint8_t> open((size_t)W*H,0);for(int y=0;y<H;y++)for(int x=0;x<W;x++)open[(size_t)y*W+x]=x>=x1st||y>=y1st;
+      for(int py=0;py<2;py++)for(int px=0;px<2;px++){if(!px&&!py)continue;if((px&&W<=x1st)||(py&&H<=y1st))continue;
+        int x0=px?std::max(0,x1st-14):0,x1=px?W-1:x1st-1,y0=py?std::max(2,y1st-12):0,y1=py?H-1:y1st-1;std::vector<uint8_t> m((size_t)W*H,0);for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++)m[(size_t)y*W+x]=open[(size_t)y*W+x];
+        long long bc=INF;int bd[3]={0,0,0};G.mask=&m;for(int c=0;c<30;c++){int f=r.in(0,1),dx=r.in(-x0,SW-1-x1),dy=py?r.in(2-y0,SH-3-y1):0;long long v=G.paste(x0,y0,x1,y1,0,0,0,0,dx,dy,f,false);if(v<bc){bc=v;bd[0]=dx;bd[1]=dy;bd[2]=f;}}
+        if(bc<INF){G.paste(x0,y0,x1,y1,0,0,0,0,bd[0],bd[1],bd[2],true);for(int i=0;i<W*H;i++)if(m[i])open[i]=0;}G.mask=nullptr;}
+      G.filling=false;}
     // the middle of the new map is the middle of the old one, so both halves join up
-    {int hh=H/2,off=SYM[id].s;int dy=-hh+(off+ (off>0))/2;int f=r.in(0,1);G.paste(0,hh+3,W-1,H-1,0,H-2,W-1,H-1,0,dy,f,true);for(int x=0;x<W;x++)for(int y=H-2;y<H;y++)G.prot[(size_t)y*W+x]=1;}
+    {int hh=H/2,off=SYM[id].s;int dy=SH/2-H+(off+ (off>0))/2;int f=r.in(0,1);if(W<=SW)G.paste(0,hh+3,W-1,H-1,0,H-2,W-1,H-1,(SW-W)/2,dy,f,true);
+      else{ // wider than the original: two pieces, chosen so that they still meet their own mirror image
+        int h2=W/2,y0=std::max(hh+3,H-SH/2+6);long long bc=INF;int bd=0;for(int c=0;c<10;c++){int d1=r.in(0,std::max(0,SW-h2-1)),d2=SW-W-d1;long long v=G.paste(0,y0,h2+5,H-1,0,H-2,h2-1,H-1,d1,dy,f,false)+G.paste(h2-6,y0,W-1,H-1,h2,H-2,W-1,H-1,d2,dy,f,false);if(v<bc){bc=v;bd=d1;}}
+        if(bc<INF){G.paste(0,y0,std::min(W-1,h2+5),H-1,0,H-2,h2-1,H-1,bd,dy,f,true);for(int x=0;x<h2;x++)for(int y=H-2;y<H;y++)G.prot[(size_t)y*W+x]=1;G.paste(h2-6,y0,W-1,H-1,h2,H-2,W-1,H-1,SW-W-bd,dy,f,true);}}
+      for(int x=0;x<W;x++)for(int y=H-2;y<H;y++)G.prot[(size_t)y*W+x]=1;}
     // base spots in this quarter
-    bool wide=W>=80||(W>=64&&H<=60);Pt base[2];int dir[2];
-    if(wide){int x0=W/4+r.in(-3,4),x1=W*3/4+r.in(-4,1);int y0=H/2+r.in(-12,6),y1=H/2+r.in(-12,6);base[0]={x0,y0};base[1]={x1,y1};}
+    bool wide=SW>=80||(SW>=64&&SH<=60);Pt base[4];int dir[4];
+    if(B==1)base[0]={W/2+r.in(-W/10,W/12),H/2+r.in(-H/10,H/12)};
+    else if(B>2){for(int k=0;k<B;k++)base[k]={(k&1?W*3/4+r.in(-3,1):W/4+r.in(-1,3)),(k&2?H*3/4+r.in(-3,0):H/4+r.in(-1,3))};}
+    else if(wide){int x0=W/4+r.in(-3,4),x1=W*3/4+r.in(-4,1);int y0=H/2+r.in(-12,6),y1=H/2+r.in(-12,6);base[0]={x0,y0};base[1]={x1,y1};}
     else{int y0=H/4+r.in(-1,3),y1=H*3/4+r.in(-3,-1);base[0]={W/2+r.in(-W/6,W/6),y0};base[1]={W/2+r.in(-W/6,W/6),y1};}
-    for(int k=0;k<2;k++)dir[k]=base[k].y<H/2?1:(r.in(0,1)?1:-1);
-    auto bgpatch=[&](int n){for(int k=0;k<n;k++){long long bc=INF;int bp[8]={0};for(int c=0;c<26;c++){int pw=r.in(18,std::min(40,W-2)),ph=r.in(16,std::min(34,H-4));int x0=r.in(-6,W-pw+6),y0=r.in(0,H-4-ph);int x1=std::min(W-1,x0+pw-1),y1=y0+ph-1;x0=std::max(0,x0);int cw=std::max(4,(x1-x0)/4),ch=std::max(4,(y1-y0)/4);int cx=(x0+x1)/2,cy=(y0+y1)/2;int dx=r.in(-x0,W-1-x1),dy=r.in(2-y0,H-3-y1),f=r.in(0,1);
+    for(int k=0;k<B;k++)dir[k]=base[k].y<H/2?1:(r.in(0,1)?1:-1);
+    auto bgpatch=[&](int n){for(int k=0;k<n;k++){long long bc=INF;int bp[8]={0};for(int c=0;c<26;c++){int pw=r.in(18,std::min(40,std::min(W,SW)-2)),ph=r.in(16,std::min(34,std::min(H,SH)-4));int x0=r.in(-6,W-pw+6),y0=r.in(0,H-4-ph);int x1=std::min(W-1,x0+pw-1),y1=y0+ph-1;x0=std::max(0,x0);int cw=std::max(4,(x1-x0)/4),ch=std::max(4,(y1-y0)/4);int cx=(x0+x1)/2,cy=(y0+y1)/2;int dx=r.in(-x0,SW-1-x1),dy=r.in(2-y0,SH-3-y1),f=r.in(0,1);
             long long v=G.paste(x0,y0,x1,y1,cx-cw/2,cy-ch/2,cx+cw/2,cy+ch/2,dx,dy,f,false);if(v<bc){bc=v;int t[8]={x0,y0,x1,y1,dx,dy,f,cw|ch<<8};memcpy(bp,t,sizeof t);}}
           if(bc<15000){int cx=(bp[0]+bp[2])/2,cy=(bp[1]+bp[3])/2,cw=bp[7]&255,ch=bp[7]>>8;G.paste(bp[0],bp[1],bp[2],bp[3],cx-cw/2,cy-ch/2,cx+cw/2,cy+ch/2,bp[4],bp[5],bp[6],true);}}};
-    bgpatch(12);
+    bgpatch(same?12:std::max(6,12*part/100));
     // base ground: free, like the ground around the original headquarters
     auto tmpl=[&](int k,std::vector<Pt>&o){static const Pt t[]={{0,3},{0,-3},{-5,2},{5,2}};for(auto&e:t)o.push_back({base[k].x+e.x,base[k].y+e.y*dir[k]});};  // hq, flag, unit, unit
-    for(int k=0;k<2;k++){long long bc=INF;int bd[3]={0,0,0};int x0=std::max(0,base[k].x-8),x1=std::min(W-1,base[k].x+7),y0=std::max(1,base[k].y-7),y1=std::min(H-3,base[k].y+7);int px0=std::max(0,x0-12),px1=std::min(W-1,x1+12),py0=std::max(0,y0-10),py1=std::min(H-1,y1+10);
-      for(int c=0;c<160;c++){int f=r.in(0,1),dx,dy;if(c<60&&!hq.empty()){Pt h=hq[r.in(0,(int)hq.size()-1)];int hx=f?W-1-h.x:h.x;dx=hx-base[k].x+r.in(-3,3);dy=h.y-base[k].y+(h.y>H/2?-6:6)+r.in(-4,4);}else{dx=r.in(-x0,W-1-x1);dy=r.in(2-y0,H-3-y1);}
-        int bad=0;for(int y=y0;y<=y1&&bad<INF;y++)for(int x=x0;x<=x1;x++){Lab l=G.src(x,y,dx,dy,f);if(!s.in(l.x,l.y)||l.y<2||l.y>H-3){bad=INF;break;}if(s.obs(l))bad+=(abs(x-base[k].x)<8&&abs(y-base[k].y)<8)?3:1;}
+    for(int k=0;k<B;k++){long long bc=INF;int bd[3]={0,0,0};int x0=std::max(0,base[k].x-8),x1=std::min(W-1,base[k].x+7),y0=std::max(1,base[k].y-7),y1=std::min(H-3,base[k].y+7);int px0=std::max(0,x0-12),px1=std::min(W-1,x1+12),py0=std::max(0,y0-10),py1=std::min(H-1,y1+10);
+      for(int c=0;c<160;c++){int f=r.in(0,1),dx,dy;if(c<60&&!hq.empty()){Pt h=hq[r.in(0,(int)hq.size()-1)];int hx=f?SW-1-h.x:h.x;dx=hx-base[k].x+r.in(-3,3);dy=h.y-base[k].y+(h.y>SH/2?-6:6)+r.in(-4,4);}else{dx=r.in(-x0,SW-1-x1);dy=r.in(2-y0,SH-3-y1);}
+        int bad=0;for(int y=y0;y<=y1&&bad<INF;y++)for(int x=x0;x<=x1;x++){Lab l=G.src(x,y,dx,dy,f);if(!s.in(l.x,l.y)||l.y<2||l.y>SH-3){bad=INF;break;}if(s.obs(l))bad+=(abs(x-base[k].x)<8&&abs(y-base[k].y)<8)?3:1;}
         if(bad>=bc/2500+1||bad>=INF)continue;long long v=G.paste(px0,py0,px1,py1,x0,y0,x1,y1,dx,dy,f,false);if(v>=INF/2)continue;v=v/5+2500LL*bad;if(v<bc){bc=v;bd[0]=dx;bd[1]=dy;bd[2]=f;}}
       if(bc<INF)G.paste(px0,py0,px1,py1,x0,y0,x1,y1,bd[0],bd[1],bd[2],true);for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++)G.prot[(size_t)y*W+x]=1;}
-    bgpatch(14);G.heal();int cuts=G.slices();
+    bgpatch(same?14:std::max(7,14*part/100));G.heal();int cuts=G.slices();
     // the whole map
     const int FW=2*W,FH=2*H;std::vector<Lab> full((size_t)FW*FH);bool rot=SYM[id].t=='R';
     auto img=[&](Pt c,int k)->Pt{if(k&2){c.y=FH-1-c.y;if(rot)c.x=W-1-c.x;}if(k&1)c.x=FW-1-c.x;return c;};
     for(int y=0;y<H;y++)for(int x=0;x<W;x++)for(int k=0;k<4;k++){Lab l=G.at(x,y);if(k&2)l=s.partner(l);if(k&1)l.f^=1;Pt c=img({x,y},k);full[(size_t)c.y*FW+c.x]=l;}
-    std::vector<uint8_t> blk((size_t)FW*FH);for(int i=0;i<FW*FH;i++)blk[i]=s.blk[(size_t)full[i].y*W+full[i].x];
+    std::vector<uint8_t> blk((size_t)FW*FH);for(int i=0;i<FW*FH;i++)blk[i]=s.blk[(size_t)full[i].y*SW+full[i].x];
     // clear: nothing in the way in a box around the point, in all four copies
     std::vector<uint8_t> used((size_t)W*H,0);
     auto clear=[&](Pt c,int rx,int ry){int n=0;for(int k=0;k<4;k+=2){Pt e=img(c,k);for(int y=-ry;y<=ry;y++)for(int x=-rx;x<=rx;x++){int X=e.x+x,Y=e.y+y;if(X<0||Y<1||X>=FW||Y>=FH||blk[(size_t)Y*FW+X])n++;}}return n;};
     auto mark=[&](Pt c,int rx,int ry){for(int y=c.y-ry;y<=c.y+ry;y++)for(int x=c.x-rx;x<=c.x+rx;x++)if(x>=0&&y>=0&&x<W&&y<H)used[(size_t)y*W+x]=1;};
     auto isused=[&](Pt c,int rx,int ry){for(int y=c.y-ry;y<=c.y+ry;y++)for(int x=c.x-rx;x<=c.x+rx;x++)if(x>=0&&y>=0&&x<W&&y<H&&used[(size_t)y*W+x])return true;return false;};
-    int bad=0;std::vector<Pt> bt[2];
+    int bad=0;std::vector<Pt> bt[4];
     static const int RX[4]={3,1,1,1},RY[4]={3,1,1,1};
-    for(int k=0;k<2;k++){tmpl(k,bt[k]);for(int i=0;i<4;i++){Pt&t=bt[k][i];t.x=std::min(W-2,std::max(1,t.x));
+    for(int k=0;k<B;k++){tmpl(k,bt[k]);for(int i=0;i<4;i++){Pt&t=bt[k][i];t.x=std::min(W-2,std::max(1,t.x));
           if(clear(t,RX[i],RY[i])){int bd=1<<30;Pt b2=t;for(int dy=-5;dy<=5;dy++)for(int dx=-5;dx<=5;dx++){Pt c{t.x+dx,t.y+dy};if(c.x<1||c.y<2||c.x>W-2||c.y>H-2||isused(c,RX[i],RY[i]))continue;int cl=clear(c,RX[i],RY[i])*1000+dx*dx+dy*dy;if(cl<bd){bd=cl;b2=c;}}t=b2;if(bd>=1000)bad+=i==0?8:i==1?3:1;}
           mark(t,RX[i],RY[i]);}}
     // what belongs to a starting base: 3 to 5 building pads (the same number for everybody) and at least 3 scrap heaps, never a battery.
     // All of it lies in the zone of the base's own flag.
     auto dist2=[](Pt a,Pt b){return (a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y);};
-    std::vector<Pt> bp[2],bg[2];const int roll=r.in(0,99),padn=roll<35?3:roll<72?4:5,gearn=3+(r.in(0,2)==0);
-    auto home=[&](Pt c,int k){int d=dist2(c,bt[k][1]);for(int j=0;j<2;j++)for(int m=0;m<4;m++)if((j!=k||m)&&dist2(c,img(bt[j][1],m))<=d+30)return false;return true;};
+    std::vector<Pt> bp[4],bg[4];const int roll=r.in(0,99),padn=roll<35?3:roll<72?4:5,gearn=3+(r.in(0,2)==0);
+    auto home=[&](Pt c,int k){int d=dist2(c,bt[k][1]);for(int j=0;j<B;j++)for(int m=0;m<4;m++)if((j!=k||m)&&dist2(c,img(bt[j][1],m))<=d+30)return false;return true;};
     auto place=[&](int k,int rx,int ry,int gx,int gy,int near2,int far2,Pt wish,Pt&o){int bd=1<<30;for(int y=std::max(ry+2,bt[k][0].y-15);y<=std::min(H-2-ry,bt[k][0].y+15);y++)for(int x=std::max(rx+1,bt[k][0].x-17);x<=std::min(W-2-rx,bt[k][0].x+17);x++){Pt c{x,y};int d=dist2(c,bt[k][0]);if(d<near2||d>far2||isused(c,rx+gx,ry+gy)||!home(c,k)||clear(c,rx,ry))continue;int v=dist2(c,wish)*2+d+r.in(0,12);if(v<bd){bd=v;o=c;}}if(bd==1<<30)return false;mark(o,rx,ry);return true;};
-    for(int k=0;k<2;k++){Pt h=bt[k][0];int q=dir[k];const Pt w[5]={{h.x-8,h.y-6*q},{h.x+8,h.y-6*q},{h.x-10,h.y+2*q},{h.x+10,h.y+2*q},{h.x,h.y-11*q}},g[4]={{h.x-9,h.y+9*q},{h.x+9,h.y+9*q},{h.x,h.y+12*q},{h.x-13,h.y-2*q}};Pt o;
+    for(int k=0;k<B;k++){Pt h=bt[k][0];int q=dir[k];const Pt w[5]={{h.x-8,h.y-6*q},{h.x+8,h.y-6*q},{h.x-10,h.y+2*q},{h.x+10,h.y+2*q},{h.x,h.y-11*q}},g[4]={{h.x-9,h.y+9*q},{h.x+9,h.y+9*q},{h.x,h.y+12*q},{h.x-13,h.y-2*q}};Pt o;
       for(int i=0;i<gearn||i<3;i++)if(i<(int)(sizeof g/sizeof*g)&&i<2&&place(k,1,1,1,1,36,260,g[i],o))bg[k].push_back(o);
       for(int i=0;i<padn;i++)if(place(k,3,2,1,1,30,330,w[i],o))bp[k].push_back(o);
       for(int i=(int)bg[k].size();i<gearn;i++)if(place(k,1,1,1,1,30,400,g[i],o))bg[k].push_back(o);}
-    Pt bb[2]={bt[0][1],bt[1][1]};for(int k=0;k<2;k++)if(!place(k,1,1,1,1,30,400,{W/2,H/2},bb[k]))bad+=2;                     // for base spots nobody starts on
-    for(int k=0;k<2;k++){bad+=4*std::max(0,3-(int)bp[k].size())+4*std::max(0,3-(int)bg[k].size());}
-    {size_t np=std::min(bp[0].size(),bp[1].size()),ng=std::min(bg[0].size(),bg[1].size());for(int k=0;k<2;k++){bp[k].resize(np);bg[k].resize(ng);}}
-    auto foreign=[&](Pt f){for(int m=0;m<4;m++){Pt e=img(f,m);for(int k=0;k<2;k++){for(auto*v:{&bp[k],&bg[k]})for(Pt c:*v)if(dist2(c,e)<=dist2(c,bt[k][1])+4)return false;if(dist2(bb[k],e)<=dist2(bb[k],bt[k][1])+4)return false;}}return true;}; // a neutral flag must not take any of that
+    Pt bb[4];for(int k=0;k<B;k++)bb[k]=bt[k][1];for(int k=0;k<B;k++)if(!place(k,1,1,1,1,30,400,{W/2,H/2},bb[k]))bad+=2;                     // for base spots nobody starts on
+    for(int k=0;k<B;k++){bad+=4*std::max(0,3-(int)bp[k].size())+4*std::max(0,3-(int)bg[k].size());}
+    {size_t np=99,ng=99;for(int k=0;k<B;k++){np=std::min(np,bp[k].size());ng=std::min(ng,bg[k].size());}for(int k=0;k<B;k++){bp[k].resize(np);bg[k].resize(ng);}}
+    auto foreign=[&](Pt f){for(int m=0;m<4;m++){Pt e=img(f,m);for(int k=0;k<B;k++){for(auto*v:{&bp[k],&bg[k]})for(Pt c:*v)if(dist2(c,e)<=dist2(c,bt[k][1])+4)return false;if(dist2(bb[k],e)<=dist2(bb[k],bt[k][1])+4)return false;}}return true;}; // a neutral flag must not take any of that
     // neutral flags: spread out
-    std::vector<Pt> flags{bt[0][1],bt[1][1]};int want=std::max(4,W*H/560)-2;
+    std::vector<Pt> flags;for(int k=0;k<B;k++)flags.push_back(bt[k][1]);int want=std::max(B+2,W*H/560)-B;
     auto near=[&](Pt c){int d=1<<30;for(Pt f:flags)for(int k=0;k<4;k++){Pt e=img(f,k);d=std::min(d,dist2(c,e));}Pt m=img(c,1);d=std::min(d,dist2(c,m));m=img(c,2);d=std::min(d,dist2(c,m));return d;};
-    while((int)flags.size()<want+2){int bd=0;Pt bp{0,0};for(int c=0;c<160;c++){Pt t{r.in(3,W-4),r.in(4,H-5)};if(clear(t,2,2)||isused(t,3,3)||!foreign(t))continue;int d=near(t);if(d>bd){bd=d;bp=t;}}if(bd<81)break;flags.push_back(bp);mark(bp,2,2);}
+    while((int)flags.size()<want+B){int bd=0;Pt bp{0,0};for(int c=0;c<160;c++){Pt t{r.in(3,W-4),r.in(4,H-5)};if(clear(t,2,2)||isused(t,3,3)||!foreign(t))continue;int d=near(t);if(d>bd){bd=d;bp=t;}}if(bd<81)break;flags.push_back(bp);mark(bp,2,2);}
     int nz=(int)flags.size()*4;
     // building sites, scrap, batteries and pick-ups around the flags
     struct Ob{Pt p;int t;};std::vector<Ob> pads,deps,picks;
     // whose ground is this? index of the flag (of this quarter), -1 = a mirrored copy's
     auto owner=[&](Pt c){int bd=1<<30,b=-1;for(size_t i=0;i<flags.size();i++)for(int m=0;m<4;m++){int d=dist2(c,img(flags[i],m));if(d<bd||(d==bd&&m)){bd=d;b=m?-1:(int)i;}}return b;};
-    auto put=[&](Pt c,int r0,int r1,int rx,int ry,Pt&o){for(int c2=0;c2<60;c2++){Pt t{c.x+r.in(-r1,r1),c.y+r.in(-r1,r1)};if(t.x<rx+1||t.y<ry+2||t.x>W-2-rx||t.y>H-2-ry||dist2(t,c)<r0*r0||isused(t,rx+1,ry+1)||clear(t,rx,ry)||owner(t)<2)continue;o=t;mark(t,rx,ry);return true;}return false;};
+    auto put=[&](Pt c,int r0,int r1,int rx,int ry,Pt&o){for(int c2=0;c2<60;c2++){Pt t{c.x+r.in(-r1,r1),c.y+r.in(-r1,r1)};if(t.x<rx+1||t.y<ry+2||t.x>W-2-rx||t.y>H-2-ry||dist2(t,c)<r0*r0||isused(t,rx+1,ry+1)||clear(t,rx,ry)||owner(t)<B)continue;o=t;mark(t,rx,ry);return true;}return false;};
     auto zoned=[&](size_t i,int r0,int r1,Pt&o){for(int c2=0;c2<260;c2++){Pt t{flags[i].x+r.in(-r1,r1),flags[i].y+r.in(-r1,r1)};if(t.x<2||t.y<3||t.x>W-3||t.y>H-3||dist2(t,flags[i])<r0*r0||isused(t,2,2)||clear(t,1,1)||owner(t)!=(int)i)continue;o=t;mark(t,1,1);return true;}return false;};
     // the first flag on the way out of every base always has a battery: walk from each headquarters and see which flag comes first
     std::vector<uint8_t> has(flags.size(),0);
-    for(int b=0;b<4;b++){Pt st=img(bt[b&1][2],b&2);std::vector<int> ds((size_t)FW*FH,-1),qu{st.y*FW+st.x};ds[qu[0]]=0;for(size_t i=0;i<qu.size();i++){int x=qu[i]%FW,y=qu[i]/FW;static const int D[8]={1,0,-1,0,0,1,0,-1};for(int k=0;k<4;k++){int X=x+D[2*k],Y=y+D[2*k+1];if(X<0||Y<0||X>=FW||Y>=FH||ds[(size_t)Y*FW+X]>=0||blk[(size_t)Y*FW+X])continue;ds[(size_t)Y*FW+X]=ds[qu[i]]+1;qu.push_back(Y*FW+X);}}
-      int bd=1<<30,bi=-1;for(size_t i=2;i<flags.size();i++)for(int m=0;m<4;m++){Pt e=img(flags[i],m);int d=ds[(size_t)e.y*FW+e.x];if(d>=0&&d<bd){bd=d;bi=(int)i;}}if(bi<0){bad+=3;continue;}if(has[bi])continue;Pt o;if(zoned((size_t)bi,3,13,o)){has[bi]=1;deps.push_back({o,3});}else bad+=4;}
-    for(size_t i=0;i<flags.size();i++){Pt o;if(i<2)continue;
+    for(int b=0;b<2*B;b++){Pt st=img(bt[b%B][2],b>=B?2:0);std::vector<int> ds((size_t)FW*FH,-1),qu{st.y*FW+st.x};ds[qu[0]]=0;for(size_t i=0;i<qu.size();i++){int x=qu[i]%FW,y=qu[i]/FW;static const int D[8]={1,0,-1,0,0,1,0,-1};for(int k=0;k<4;k++){int X=x+D[2*k],Y=y+D[2*k+1];if(X<0||Y<0||X>=FW||Y>=FH||ds[(size_t)Y*FW+X]>=0||blk[(size_t)Y*FW+X])continue;ds[(size_t)Y*FW+X]=ds[qu[i]]+1;qu.push_back(Y*FW+X);}}
+      int bd=1<<30,bi=-1;for(size_t i=(size_t)B;i<flags.size();i++)for(int m=0;m<4;m++){Pt e=img(flags[i],m);int d=ds[(size_t)e.y*FW+e.x];if(d>=0&&d<bd){bd=d;bi=(int)i;}}if(bi<0){bad+=3;continue;}if(has[bi])continue;Pt o;if(zoned((size_t)bi,3,13,o)){has[bi]=1;deps.push_back({o,3});}else bad+=4;}
+    for(size_t i=0;i<flags.size();i++){Pt o;if((int)i<B)continue;
       if(put(flags[i],4,9,3,2,o))pads.push_back({o,1});if(r.in(0,2)&&put(flags[i],5,11,3,2,o))pads.push_back({o,0});
       int nd=r.in(1,2);for(int k=0;k<nd;k++)if(put(flags[i],4,12,1,1,o))deps.push_back({o,0});if(!has[i]&&r.in(0,3)==0&&zoned(i,4,12,o))deps.push_back({o,3});
       if(r.in(0,1)&&put(flags[i],3,12,1,1,o))picks.push_back({o,r.in(0,2)});}
     // everything must be reachable from the first base
     std::vector<uint8_t> seen((size_t)FW*FH,0);{std::vector<int> qu;Pt c=bt[0][2];qu.push_back(c.y*FW+c.x);seen[qu[0]]=1;for(size_t i=0;i<qu.size();i++){int x=qu[i]%FW,y=qu[i]/FW;static const int D[8]={1,0,-1,0,0,1,0,-1};for(int k=0;k<4;k++){int X=x+D[2*k],Y=y+D[2*k+1];if(X<0||Y<0||X>=FW||Y>=FH||seen[(size_t)Y*FW+X]||blk[(size_t)Y*FW+X])continue;seen[(size_t)Y*FW+X]=1;qu.push_back(Y*FW+X);}}}
     auto reach=[&](Pt c){int n=0;for(int k=0;k<4;k++){Pt e=img(c,k);if(!seen[(size_t)e.y*FW+e.x])n++;}return n;};
-    int un=0;for(Pt f:flags)un+=reach(f);for(auto&t:bt)for(Pt e:t)un+=reach(e);for(int k=0;k<2;k++){for(Pt e:bp[k])un+=reach(e);for(Pt e:bg[k])un+=reach(e);}for(auto&o:deps)if(o.t==3)un+=reach(o.p);
+    int un=0;for(Pt f:flags)un+=reach(f);for(auto&t:bt)for(Pt e:t)un+=reach(e);for(int k=0;k<B;k++){for(Pt e:bp[k])un+=reach(e);for(Pt e:bg[k])un+=reach(e);}for(auto&o:deps)if(o.t==3)un+=reach(o.p);
     pads.erase(std::remove_if(pads.begin(),pads.end(),[&](Ob&o){return reach(o.p)>0;}),pads.end());deps.erase(std::remove_if(deps.begin(),deps.end(),[&](Ob&o){return reach(o.p)>0;}),deps.end());picks.erase(std::remove_if(picks.begin(),picks.end(),[&](Ob&o){return reach(o.p)>0;}),picks.end());
     int score=10000-bad*100-un*300+nz-std::min(cuts,60);if(score<=bestScore){if(good)break;continue;}bestScore=score;good=bad==0&&un==0;
     // ---- write the files
     GenMap m;m.w=FW;m.h=FH;m.score=score;
-    {auto P=[](Pt p){return GenMap::Pos{p.x,p.y};};auto&q=m.plan;q.W=W;q.H=H;q.rot=rot;for(Pt f:flags)q.flags.push_back(P(f));for(int k=0;k<2;k++){for(Pt t:bt[k])q.bt[k].push_back(P(t));for(Pt t:bp[k])q.bp[k].push_back(P(t));for(Pt t:bg[k])q.bg[k].push_back(P(t));q.bb[k]=P(bb[k]);}
-      for(auto&o:deps)q.deps.push_back({P(o.p),o.t});for(auto&o:pads)q.pads.push_back({P(o.p),o.t});for(auto&o:picks)q.picks.push_back({P(o.p),o.t});uint32_t o=w4(g,4*12);q.limits.assign(g.begin()+o,g.begin()+o+144);for(int k=0;k<4;k++)for(int i=0;i<2;i++){Pt h=img(bt[i][0],k);m.start[k*2+i]=P(h);}}
+    {auto P=[](Pt p){return GenMap::Pos{p.x,p.y};};auto&q=m.plan;q.W=W;q.H=H;q.B=B;q.rot=rot;for(Pt f:flags)q.flags.push_back(P(f));for(int k=0;k<B;k++){for(Pt t:bt[k])q.bt[k].push_back(P(t));for(Pt t:bp[k])q.bp[k].push_back(P(t));for(Pt t:bg[k])q.bg[k].push_back(P(t));q.bb[k]=P(bb[k]);}
+      for(auto&o:deps)q.deps.push_back({P(o.p),o.t});for(auto&o:pads)q.pads.push_back({P(o.p),o.t});for(auto&o:picks)q.picks.push_back({P(o.p),o.t});uint32_t o=w4(g,4*12);q.limits.assign(g.begin()+o,g.begin()+o+144);m.places=4*B;for(int k=0;k<4;k++)for(int i=0;i<B;i++){Pt h=img(bt[i][0],k);m.start[k*B+i]=P(h);}}
     // walk map: 16 cells per word, rows first; one area covers everything (paths are found by newmode.cpp)
     int cw=(FW+15)/16,ch=(FH+11)/12;Bytes&pm=m.path;p4(pm,(uint32_t)cw);p4(pm,(uint32_t)ch);p4(pm,16);p4(pm,16+4u*cw*ch*12);for(int X=0;X<cw;X++)for(int y=0;y<ch*12;y++){uint32_t v=0;for(int b2=0;b2<16;b2++){int x=X*16+b2;if(x>=FW||y>=FH||blk[(size_t)y*FW+x])v|=1u<<b2;}p4(pm,v);}
     p4(pm,1);p4(pm,12);p4(pm,28);for(int i=0;i<4;i++)p4(pm,i==3?(uint32_t)(W|H<<16):0);pm.insert(pm.end(),(size_t)cw*16*ch*12,1);
@@ -164,8 +183,8 @@ bool mapgen(int id,uint32_t seed,int tries,const std::function<bool(const std::s
     std::vector<int> extra;                                         // per 8x8 tile of the left half
     if(s.a1.h==256&&s.a1.w<1024){int next=s.a1.w/8*32;const int cap=4096;extra.assign((size_t)W*2*FH*2,-1);Atlas na;na.w=1024;na.h=256;na.px.assign(1024*256,0);for(int y=0;y<256;y++)memcpy(&na.px[(size_t)y*1024],&s.a1.px[(size_t)y*s.a1.w],(size_t)s.a1.w*4);
       auto g1=[&](int px,int py)->uint32_t{int tx=px>>3,ty=py>>3;uint16_t v=s.t1[(size_t)ty*s.tw+tx];if(v&0x4000)return 0;int i=v&0xfff,u=px&7,w=py&7;if(v&0x1000)u=7-u;if(v&0x2000)w=7-w;int X=i/32*8+u,Y=i%32*8+w;return X<s.a1.w&&Y<s.a1.h?s.a1.px[(size_t)Y*s.a1.w+X]:0;};
-      const int R=16;for(int pass=0;pass<2;pass++)for(int cq=0;cq<FH&&next<cap;cq++)for(int cx=0;cx<W&&next<cap;cx++){int cy=cq&1?FH-1-cq/2:cq/2;Lab o=full[(size_t)cy*FW+cx];if(s.ob[(size_t)o.y*W+o.x])continue;struct N{int dx,dy;Lab l;};N nb[8];int nn=0;
-        for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;int X=cx+dx,Y=cy+dy;if(X<0||X>=W||Y<0||Y>=FH)continue;Lab t=full[(size_t)Y*FW+X];Lab e;e.f=t.f;e.x=(int16_t)(t.x-(t.f?-dx:dx));e.y=(int16_t)(t.y-dy);if(e.x==o.x&&e.y==o.y&&e.f==o.f)continue;if(!s.in(e.x,e.y)||s.ob[(size_t)e.y*W+e.x])continue;if(dx&&dy){Lab h1=full[(size_t)cy*FW+X],h2=full[(size_t)Y*FW+cx];auto same=[&](Lab q1,int ddx,int ddy){return q1.f==t.f&&q1.x-(q1.f?-ddx:ddx)==e.x&&q1.y-ddy==e.y;};if(same(h1,dx,0)||same(h2,0,dy))continue;}int dd=s.diff1(o,e);if(pass==0?dd<700:dd>=700||dd<260)continue;nb[nn++]={dx,dy,e};}
+      const int R=16;for(int pass=0;pass<2;pass++)for(int cq=0;cq<FH&&next<cap;cq++)for(int cx=0;cx<W&&next<cap;cx++){int cy=cq&1?FH-1-cq/2:cq/2;Lab o=full[(size_t)cy*FW+cx];if(s.ob[(size_t)o.y*SW+o.x])continue;struct N{int dx,dy;Lab l;};N nb[8];int nn=0;
+        for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;int X=cx+dx,Y=cy+dy;if(X<0||X>=W||Y<0||Y>=FH)continue;Lab t=full[(size_t)Y*FW+X];Lab e;e.f=t.f;e.x=(int16_t)(t.x-(t.f?-dx:dx));e.y=(int16_t)(t.y-dy);if(e.x==o.x&&e.y==o.y&&e.f==o.f)continue;if(!s.in(e.x,e.y)||s.ob[(size_t)e.y*SW+e.x])continue;if(dx&&dy){Lab h1=full[(size_t)cy*FW+X],h2=full[(size_t)Y*FW+cx];auto same=[&](Lab q1,int ddx,int ddy){return q1.f==t.f&&q1.x-(q1.f?-ddx:ddx)==e.x&&q1.y-ddy==e.y;};if(same(h1,dx,0)||same(h2,0,dy))continue;}int dd=s.diff1(o,e);if(pass==0?dd<700:dd>=700||dd<260)continue;nb[nn++]={dx,dy,e};}
         if(!nn)continue;uint32_t out2[256];bool ch[4]={false,false,false,false};
         for(int y=0;y<16;y++)for(int x=0;x<16;x++){uint32_t c0=g1(o.x*16+(o.f?15-x:x),o.y*16+y);int w=R,sum[3]={(int)(c0&255)*R,(int)(c0>>8&255)*R,(int)(c0>>16&255)*R};for(int k=0;k<nn;k++){int ax=nb[k].dx<0?x+1:nb[k].dx>0?16-x:0,ay=nb[k].dy<0?y+1:nb[k].dy>0?16-y:0;int d=ax&&ay?std::max(ax,ay)+std::min(ax,ay)/2:ax+ay;int g2=R-d;if(g2<=0)continue;Lab e=nb[k].l;uint32_t c=g1(e.x*16+(e.f?15-x:x),e.y*16+y);if(!(c>>24))continue;w+=g2;sum[0]+=(int)(c&255)*g2;sum[1]+=(int)(c>>8&255)*g2;sum[2]+=(int)(c>>16&255)*g2;}
           uint32_t r2=c0;if(w>R&&c0>>24){r2=(uint32_t)(sum[0]/w)|(uint32_t)(sum[1]/w)<<8|(uint32_t)(sum[2]/w)<<16|0xff000000u;ch[(y>>3)*2+(x>>3)]=true;}out2[y*16+x]=r2;}
@@ -179,28 +198,29 @@ bool mapgen(int id,uint32_t seed,int tries,const std::function<bool(const std::s
       for(int k=0;k<3;k++)m.plan.pic.push_back((uint8_t)(c[k]/n));}
     best=std::move(m);if(bad==0&&un==0&&(cuts<10||att>=1))break;}
   if(bestScore<-999999)return false;out=std::move(best);return true;}
-void mapplaces(uint32_t seed,int players,int*place){uint32_t q=(seed+77)*2654435761u;auto two=[&]{q^=q<<13;q^=q>>17;q^=q<<5;return (int)(q>>20&1);};for(int i=0;i<4;i++)two();
-  // place = copy*2+spot (copy: 1 right half, 2 lower half). A ring around the map, so team mates (neighbouring numbers) are neighbours.
-  static const int r8[8]={0,1,5,4,6,7,3,2},r4[4]={0,4,6,2};int b0=two();
-  if(players<=2){place[0]=b0;if(players>1)place[1]=2+b0;}
+// place = copy*B+spot (copy: 1 right half, 2 lower half). A ring around the map, so team mates (neighbouring numbers) are neighbours:
+// down the left half, up the right one
+std::vector<int> mapring(int B){static const std::vector<int> L[5]={{},{0,2},{0,1,5,4},{1,0,2,8,6,7},{0,1,3,2,10,11,9,8}};std::vector<int> v=L[B];for(size_t i=L[B].size();i--;)v.push_back(((L[B][i]/B)^1)*B+L[B][i]%B);return v;}
+void mapplaces(uint32_t seed,int players,int*place){uint32_t q=(seed+77)*2654435761u;auto two=[&]{q^=q<<13;q^=q>>17;q^=q<<5;return (int)(q>>20&1);};for(int i=0;i<4;i++)two();const int B=mapspots(players);const std::vector<int> ring=mapring(B);const int N=4*B;
+  if(players<=2){int o=two()*2+two();place[0]=ring[o];if(players>1)place[1]=ring[(o+2)&3];} // opposite corners
   else if(players%2==0){ // left and right half are exact mirror images: the first half of the players (a team, perhaps) gets one side
-    static const int L4[2]={0,4},L6[2][3]={{0,1,5},{4,5,1}},L8[4]={0,1,5,4};int h=players/2,v=two(),sw=two();for(int i=0;i<h;i++){int a=h==2?L4[v?1-i:i]+b0:h==3?L6[v][i]:L8[v?3-i:i];place[i]=a^(sw?2:0);place[players-1-i]=a^(sw?0:2);}}
-  else if(players<=4){int o=two()*2+two();for(int i=0;i<players;i++)place[i]=r4[(i+o)&3]+b0;}else{int o=two()*4+two()*2+two();for(int i=0;i<players;i++)place[i]=r8[(i*8/players+o)&7];}}
-void mapseat(GenMap&m,const int owner[8]){const auto&q=m.plan;const int W=q.W,H=q.H,FW=2*W,FH=2*H;const bool rot=q.rot;const int*spot=owner;const auto&blk=m.blk;m.gameplay.clear();m.marks.clear();
-    auto P0=[](GenMap::Pos p){return Pt{p.x,p.y};};std::vector<Pt> flags,bt[2],bp[2],bg[2];for(auto&f:q.flags)flags.push_back(P0(f));for(int k=0;k<2;k++){for(auto&t:q.bt[k])bt[k].push_back(P0(t));for(auto&t:q.bp[k])bp[k].push_back(P0(t));for(auto&t:q.bg[k])bg[k].push_back(P0(t));}Pt bb[2]={P0(q.bb[0]),P0(q.bb[1])};
+    static const int L6[2][3]={{0,1,5},{4,5,1}};int h=players/2,v=two(),sw=two();for(int i=0;i<h;i++){int a=h==3?L6[v][i]:ring[v?2*B-1-i*2*B/h:i*2*B/h];place[i]=((a/B)^(sw?1:0))*B+a%B;place[players-1-i]=((a/B)^(sw?0:1))*B+a%B;}}
+  else{int o=((two()*2+two())*2+two())*2+two();for(int i=0;i<players;i++)place[i]=ring[(i*N/players+o)%N];}}
+void mapseat(GenMap&m,const int*owner){const auto&q=m.plan;const int B=q.B,W=q.W,H=q.H,FW=2*W,FH=2*H;const bool rot=q.rot;const int*spot=owner;const auto&blk=m.blk;m.gameplay.clear();m.marks.clear();
+    auto P0=[](GenMap::Pos p){return Pt{p.x,p.y};};std::vector<Pt> flags,bt[4],bp[4],bg[4];for(auto&f:q.flags)flags.push_back(P0(f));for(int k=0;k<B;k++){for(auto&t:q.bt[k])bt[k].push_back(P0(t));for(auto&t:q.bp[k])bp[k].push_back(P0(t));for(auto&t:q.bg[k])bg[k].push_back(P0(t));}Pt bb[4];for(int k=0;k<B;k++)bb[k]=P0(q.bb[k]);
     struct Ob{Pt p;int t;};std::vector<Ob> pads,deps,picks;for(auto&o:q.pads)pads.push_back({P0(o.p),o.t});for(auto&o:q.deps)deps.push_back({P0(o.p),o.t});for(auto&o:q.picks)picks.push_back({P0(o.p),o.t});const int nz=(int)flags.size()*4;
     auto img=[&](Pt c,int k)->Pt{if(k&2){c.y=FH-1-c.y;if(rot)c.x=W-1-c.x;}if(k&1)c.x=FW-1-c.x;return c;};auto dist2=[](Pt a,Pt b){return (a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y);};
     Bytes z;std::vector<Bytes> sec(8);uint32_t cnt[8]={0};auto rec=[&](int k,std::initializer_list<int> v,uint32_t sz){cnt[k]++;for(int i:v)p4(sec[k],(uint32_t)i);p4(sec[k],sz);};
     // an unused base spot can be somebody's closest flag too: then it has the battery
-    bool bat[8]={};for(int b=0;b<8;b++){if(spot[b]<1)continue;Pt st=img(bt[b&1][2],b>>1);std::vector<int> ds((size_t)FW*FH,-1),qu{st.y*FW+st.x};ds[qu[0]]=0;for(size_t i=0;i<qu.size();i++){int x=qu[i]%FW,y=qu[i]/FW;static const int D[8]={1,0,-1,0,0,1,0,-1};for(int k=0;k<4;k++){int X=x+D[2*k],Y=y+D[2*k+1];if(X<0||Y<0||X>=FW||Y>=FH||ds[(size_t)Y*FW+X]>=0||blk[(size_t)Y*FW+X])continue;ds[(size_t)Y*FW+X]=ds[qu[i]]+1;qu.push_back(Y*FW+X);}}
-      int bd=1<<30,bi=-1;for(size_t i=0;i<flags.size();i++)for(int m=0;m<4;m++){if(i<2&&spot[m*2+(int)i]>0)continue;Pt e=img(flags[i],m);int d=ds[(size_t)e.y*FW+e.x];if(d>=0&&d<bd){bd=d;bi=i<2?m*2+(int)i:-1;}}if(bi>=0)bat[bi]=true;}
-    std::vector<Pt> zc;for(int k=0;k<4;k++)for(size_t i=0;i<flags.size();i++){Pt c=img(flags[i],k);int ow=i<2&&spot[k*2+i]>0?spot[k*2+i]:0;p4(z,(uint32_t)c.x);p4(z,(uint32_t)c.y);p4(z,(uint32_t)ow);zc.push_back(c);}
-    for(int k=0;k<4;k++)for(int i=0;i<2;i++){int ow=std::max(0,spot[k*2+i]);auto P=[&](int j){return img(bt[i][j],k);};if(ow){Pt h=P(0);rec(0,{h.x,h.y,1,2,ow,1},28);for(int j=2;j<4;j++){Pt u=P(j);rec(1,{0,u.x,u.y,3,3,ow,0,1},36);}}
-        if(bat[k*2+i]){Pt d=img(bb[i],k);rec(2,{d.x,d.y,3,10,0,1},28);m.marks.push_back({d.x,d.y,3});}for(Pt e:bp[i]){Pt d=img(e,k);rec(4,{d.x,d.y,0,5,0,0},28);/* 0: belongs to whoever holds the zone's flag */}for(Pt e:bg[i]){Pt d=img(e,k);rec(2,{d.x,d.y,0,1,0,1},28);m.marks.push_back({d.x,d.y,0});}}
+    bool bat[MAPPLACES]={};for(int b=0;b<4*B;b++){if(spot[b]<1)continue;Pt st=img(bt[b%B][2],b/B);std::vector<int> ds((size_t)FW*FH,-1),qu{st.y*FW+st.x};ds[qu[0]]=0;for(size_t i=0;i<qu.size();i++){int x=qu[i]%FW,y=qu[i]/FW;static const int D[8]={1,0,-1,0,0,1,0,-1};for(int k=0;k<4;k++){int X=x+D[2*k],Y=y+D[2*k+1];if(X<0||Y<0||X>=FW||Y>=FH||ds[(size_t)Y*FW+X]>=0||blk[(size_t)Y*FW+X])continue;ds[(size_t)Y*FW+X]=ds[qu[i]]+1;qu.push_back(Y*FW+X);}}
+      int bd=1<<30,bi=-1;for(size_t i=0;i<flags.size();i++)for(int m=0;m<4;m++){if((int)i<B&&spot[m*B+(int)i]>0)continue;Pt e=img(flags[i],m);int d=ds[(size_t)e.y*FW+e.x];if(d>=0&&d<bd){bd=d;bi=(int)i<B?m*B+(int)i:-1;}}if(bi>=0)bat[bi]=true;}
+    std::vector<Pt> zc;for(int k=0;k<4;k++)for(size_t i=0;i<flags.size();i++){Pt c=img(flags[i],k);int ow=(int)i<B&&spot[k*B+(int)i]>0?spot[k*B+(int)i]:0;p4(z,(uint32_t)c.x);p4(z,(uint32_t)c.y);p4(z,(uint32_t)ow);zc.push_back(c);}
+    for(int k=0;k<4;k++)for(int i=0;i<B;i++){int ow=std::max(0,spot[k*B+i]);auto P=[&](int j){return img(bt[i][j],k);};if(ow){Pt h=P(0);rec(0,{h.x,h.y,1,2,ow,1},28);for(int j=2;j<4;j++){Pt u=P(j);rec(1,{0,u.x,u.y,3,3,ow,0,1},36);}}
+        if(bat[k*B+i]){Pt d=img(bb[i],k);rec(2,{d.x,d.y,3,10,0,1},28);m.marks.push_back({d.x,d.y,3});}for(Pt e:bp[i]){Pt d=img(e,k);rec(4,{d.x,d.y,0,5,0,0},28);/* 0: belongs to whoever holds the zone's flag */}for(Pt e:bg[i]){Pt d=img(e,k);rec(2,{d.x,d.y,0,1,0,1},28);m.marks.push_back({d.x,d.y,0});}}
     for(int k=0;k<4;k++){for(auto&o:deps){Pt c=img(o.p,k);rec(2,{c.x,c.y,o.t,o.t?10:1,0,1},28);m.marks.push_back({c.x,c.y,o.t});}for(auto&o:pads){Pt c=img(o.p,k);rec(4,{c.x,c.y,o.t,o.t?15:5,0,0},28);}
       for(auto&o:picks){Pt c=img(o.p,k);static const int T[3]={1,2,8},A[3]={100,50,50},R[3]={60,60,30};cnt[6]++;int v[]={c.x,c.y,T[o.t],A[o.t],R[o.t],0,32,60};for(int i:v)p4(sec[6],(uint32_t)i);Bytes nm(28,0);memcpy(nm.data(),"/graphics/objects/barrel",24);sec[6].insert(sec[6].end(),nm.begin(),nm.end());}}
-    // per player: first 8 entries instead of 4 (the loader knows)
-    {const Bytes&g=q.limits;for(int i=0;i<8;i++)for(int k=0;k<8;k++)p4(sec[7],w4(g,4*k));for(int k=0;k<4;k++)p4(sec[7],w4(g,128+4*k));}
+    // per player: first 16 entries instead of 4 (the loader knows)
+    {const Bytes&g=q.limits;for(int i=0;i<MAPPLACES;i++)for(int k=0;k<8;k++)p4(sec[7],w4(g,4*k));for(int k=0;k<4;k++)p4(sec[7],w4(g,128+4*k));}
     Bytes&gm=m.gameplay;p4(gm,(uint32_t)FW);p4(gm,(uint32_t)FH);p4(gm,(uint32_t)nz);Bytes body=z;std::vector<uint32_t> of{52};of.push_back(52+(uint32_t)body.size());
     // nearest flag owns the cell
     for(int y=0;y<FH;y++)for(int x=0;x<FW;x++){int bd=1<<30,bi=0;for(int i=0;i<nz;i++){int d=dist2({x,y},zc[i]);if(d<bd){bd=d;bi=i;}}body.push_back((uint8_t)bi);}

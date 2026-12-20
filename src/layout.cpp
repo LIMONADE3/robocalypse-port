@@ -30,9 +30,17 @@ static Win*winof(uint32_t a){for(auto&w:wins)if(a>=w.a&&a<w.b)return &w;return n
 // element rectangle relative to the screen centre + edge anchors (1 left, 2 right, 4 top, 8 bottom) -> screen rectangle
 static const int PARK=3000; // PC: the small panels live up here, out of everything's way; see panels() below
 static const float FLAGS=.7f;
+// what can be built: icons half as large, in a block next to the (also smaller) Build and Cancel buttons at the bottom right
+static const float ICONS=.5f,NOTE=.5f;static bool buildMenu(const std::string&n){return n=="HQSelectedState"||n=="CYSelectedState"||n=="HFSelectedState"||n=="ConstrSlotState"||n=="ResearchState"||n=="TurretSelectedState";}
 // the label on those buttons: drawn by the button code with a size of 1; A0 is the text inside the button (button+64)
 extern "C" void g_b0bf4(CPU*);
-OVERRIDE(b0bf4){if(g_pc&&c->r[14]==0xbb20c){uint32_t n=R32(A0-64+0x28);if(n&&(!strcmp(gs(n),"Action")||!strcmp(gs(n),"Defend")||!strcmp(gs(n),"ClearAll")))W32(c->r[13]+4,f2u_(FLAGS));}g_b0bf4(c);}
+static Win*winof(uint32_t a);static std::set<uint32_t> counters; // the little numbers in those menus
+OVERRIDE(b0bf4){if(g_pc&&c->r[14]==0xbb20c){uint32_t b=A0-64,n=R32(b+0x28);const char*s=n?gs(n):"";Win*w=winof(R32(b+0x30));
+    if(!strcmp(s,"Action")||!strcmp(s,"Defend")||!strcmp(s,"ClearAll")||(w&&buildMenu(w->name)))W32(c->r[13]+4,f2u_(FLAGS));}g_b0bf4(c);}
+// text fields: shrunk around their middle
+extern "C" void g_ba830(CPU*);void gl_about(float x,float y,float fx,float fy,float s);void gl_about_end();
+OVERRIDE(ba830){uint32_t e=A0;float k=1;if(g_pc){uint32_t n=R32(e+0x28);if(g_verbose&&n){static std::set<std::string> seen;if(seen.insert(gs(n)).second)logf_("field %s %d %d %d %d",gs(n),S32(e+4),S32(e+8),S32(e+12),S32(e+16));}if(counters.count(e))k=.62f;else if(n&&!strcmp(gs(n),"NotifyText"))k=NOTE+.06f;}
+  if(k==1){g_ba830(c);return;}float x=(S32(e+4)+S32(e+12))/2.f,y=(S32(e+8)+S32(e+16))/2.f;gl_about(x,y,x,k<.6f&&S32(e+12)-S32(e+4)>200?y-8:y,k);g_ba830(c);gl_about_end();}
 OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up?g_lw:g_lh,ch=up?g_lh:g_lw;Win*w=winof(r);
   int x1=S32(r),y1=S32(r+4),x2=S32(r+8),y2=S32(r+12);
   static std::map<uint64_t,int> seen;if(g_verbose&&!seen[((uint64_t)r<<8)|f|(up?128:0)]++)logf_("ui %s f%d up%d rect %d %d %d %d",w?w->name.c_str():"?",f,up,x1,y1,x2,y2);
@@ -45,9 +53,13 @@ OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up
       int fw=up?g_lw:g_lh-hud(),fh=up?g_lh-hud():g_lw,ex=fw-320,ey=fh-320;        // battlefield is fw x fh instead of 320x320
       int cx=(x1+x2)/2,cy=(y1+y2)/2,ml=0,mt=0;bool outside=x2<=0||x1>=320||y2<=0||y1>=320; // outside: black edges around the field
       if(g_pc&&w->name=="FlagButtons"){x1=320-(int)lrintf((320-x1)*FLAGS);x2=320-(int)lrintf((320-x2)*FLAGS);y1=320-(int)lrintf((320-y1)*FLAGS);y2=320-(int)lrintf((320-y2)*FLAGS);} // action, defend, clear: smaller
+
       if(g_pc&&!outside&&up){mt=panelSize();ey-=2*mt;}                                       // keep buttons clear of the corner panels
+      if(g_pc&&buildMenu(w->name)&&x2-x1!=72){bool side=x1==256;float k=side?FLAGS:ICONS,from=side?320.f:256.f,to=side?320.f:320-64*FLAGS-2;auto X=[&](int x){return (int)lrintf(to-(from-x)*k);};auto Y=[&](int y){return (int)lrintf(320-(320-y)*k);};
+        x1=X(x1)+ex;x2=X(x2)+ex;y1=Y(y1)+mt+ey;y2=Y(y2)+mt+ey;if(!up){int t=(g_lw-(g_lh-hud()))/2;x1+=t;x2+=t;y1-=t;y2-=t;}W32(o,x1);W32(o+4,y1);W32(o+8,x2);W32(o+12,y2);return;}
       int midx=ml+ex/2;if(g_pc&&!up)midx=std::min(midx,ex-panelSize());                       // centred things: not under the unit panel
       bool whole=x1==0&&y1==0&&x2==320&&y2==320;
+      if(g_pc&&w->name=="NOTIFY"&&x1==0&&x2==320&&y1==0&&y2==35&&r-w->a<0x160){x1=80;x2=240;y2=19;} // messages at the top: half as large
       if(w->name=="DIALOG_Tutorial"){x1+=midx;x2+=midx;y1+=mt+ey/2;y2+=mt+ey/2;}     // framed picture with its text: keep together
       else if(whole&&w->name.compare(0,6,"DIALOG")==0){float k=std::max(fw,fh)/320.f;x1=(int)((fw-320*k)/2);x2=fw-x1;y1=(int)((fh-320*k)/2);y2=fh-y1;}
       else if(w->name=="Objectives"||w->name=="NOTIFY"){if(whole){x1=y1=0;x2=fw;y2=fh;if(g_pc){x1=-2*fw;y1=-2*fh;x2+=2*fw;y2+=2*fh;}} /* PC: still covers the screen when the list is moved aside for the pause menu */
@@ -178,12 +190,15 @@ static Place place(int which){uint32_t p=mission()+(which==0?0x2f0c:which==1?0x5
   if(which==0)r.cut=unitHeight()*r.s;
   return r;}
 static bool listed(uint32_t p){uint32_t m=mission();for(uint32_t q=R32(m+0x124e0);q!=R32(m+0x124e4);q+=4)if(R32(q)==p)return true;return false;}
+// the yellow frame around what is chosen comes in one size, centred on the icon
+static void selection(){uint32_t st=R32(mission()+0x12a68);if(!st||R32(st)<0xf7000||R32(st)>0xfc000)return;uint32_t ui=R32(st+0x30),head=ui?R32(ui+0x2d70):0;int k=0;bool in=false;counters.clear();for(uint32_t n=head?R32(head):0;n&&n!=head&&k<90;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e)continue;if(Win*w=winof(R32(e+0x30)))in=buildMenu(w->name);else if(in)counters.insert(e);if(R32(n+0x8c)||R8(e+0x24)||!R32(e+0x28)||S32(e+12)-S32(e+4)<60||strcmp(gs(R32(e+0x28)),"Selection"))continue;Win*w=winof(R32(e+0x30));if(!w||!buildMenu(w->name))continue;
+    for(int i=0;i<2;i++){int a=S32(e+4+4*i),b=S32(e+12+4*i),m=(a+b)/2,h=(int)lrintf((b-a)*ICONS/2);W32(e+4+4*i,m-h);W32(e+12+4*i,m+h);}}}
 OVERRIDE(71b6c){uint32_t m=mission(),dt=A1;if(!g_pc||!m||c->r[14]!=0x92214||!listed(A0)){g_71b6c(c);return;}
-  uint32_t a=R32(m+0x124e0),b=R32(m+0x124e4);if(A0!=R32(a))return;landscape(c);CPU sv=*c;uint32_t hp[3]={m+0x2f0c,m+0x5d30,m+0x108};
+  uint32_t a=R32(m+0x124e0),b=R32(m+0x124e4);if(A0!=R32(a))return;landscape(c);if(live())selection();CPU sv=*c;uint32_t hp[3]={m+0x2f0c,m+0x5d30,m+0x108};
   auto isField=[&](uint32_t p){return R32(R32(p)+0x28)==0x71f00;};
   Place pm=place(2);float os=1,ox=g_lw/2.f,oy=0,nx=ox,ny=0;  // objectives while paused: beside the menu (below it in an upright window)
   if(paused()){if(landscape_){ny=(float)std::min((g_lh-320)/2,g_lh-320-panelSize());ox-=22; /* below the unit panel */oy=pm.y+pm.h*pm.s+8;os=std::min(1.f,(g_lh-4-oy)/320.f);}else{ox=nx;int mt=panelSize();ny=mt+(g_lh-2*mt-320)/2+54.f;oy=pm.y+pm.h*pm.s+8;os=std::min(1.f,(g_lh-4-oy)/208.f);nx=ox;}}
-  for(int pass=0;pass<2;pass++)for(uint32_t q=a;q!=b;q+=4){uint32_t p=R32(q);if(p==hp[0]||p==hp[1]||p==hp[2]||isField(p)!=(pass==0))continue;bool obj=p==m+48640+124&&paused();if(obj)gl_panel(true,nx,ny,ox,oy,os,false);A0=p;A1=dt;c->r[14]=0x92214;g_71b6c(c);*c=sv;if(obj)gl_panel(false,0,0,0,0,1);}
+  for(int pass=0;pass<2;pass++)for(uint32_t q=a;q!=b;q+=4){uint32_t p=R32(q);if(p==hp[0]||p==hp[1]||p==hp[2]||isField(p)!=(pass==0))continue;if(g_verbose){static std::set<uint32_t> seen;if(seen.insert(p-m).second)logf_("panel +%x: %d %d %d %d",p-m,S32(p+16),S32(p+20),S32(p+24),S32(p+28));}bool obj=p==m+48640+124&&paused();if(obj)gl_panel(true,nx,ny,ox,oy,os,false);A0=p;A1=dt;c->r[14]=0x92214;g_71b6c(c);*c=sv;if(obj)gl_panel(false,0,0,0,0,1);}
   for(int i=0;i<3;i++){if(i==2&&!paused())break;if(i==1&&!landscape_&&paused())continue;uint32_t p=hp[i];Place r=place(i);gl_panel(true,r.nx,r.ny,r.x,r.y,r.s);int cx=0,cy=0,cw=0,ch=0,q=(int)lrintf(r.cut);if(i==0){if(landscape_){cx=g_lw-q;cy=(int)r.y;cw=q;ch=g_lh-cy;}else{cx=(int)r.x;cy=0;cw=g_lw-cx;ch=q;}gl_crop(cx,cy,cw,ch);}uint32_t vis=R8(p+8);W8(p+8,1);A0=p;A1=dt;c->r[14]=0x92214;g_71b6c(c);W8(p+8,vis);*c=sv;gl_panel(false,0,0,0,0,1);
     if(i==0){gl_crop_end();for(int k=0;k<3;k++){static const uint32_t edge[3]={0x0c1a24,0x7f9fae,0x2b4a5e};if(landscape_)gl_fill(cx+k,cy+1,1,ch-1,edge[k]);else gl_fill(cx+1,cy+ch-1-k,cw-1,1,edge[k]);}}}} // a frame edge along the cut
 OVERRIDE(71c1c){if(g_pc)return;g_71c1c(c);}                 // opening the pause panel no longer slides the others along
@@ -212,6 +227,32 @@ int hover(CPU*c,float bx,float by,float wx,float wy){if(hot.empty()&&!live())ret
   uint32_t v=m+160;float W=g_lh,H=g_lw,cx,cy;if(!landscape_)std::swap(W,H);viewCentre(v,cx,cy);int X=(int)lrintf(cx+(wx-W/2)*g_zoom),Y=(int)lrintf(cy+(wy-H/2)*g_zoom);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return CUR_ARROW;
   static uint32_t t=0;if(!t)t=gmalloc(32);call(c,0x5602c,{st,(uint32_t)X,(uint32_t)Y,t});uint32_t me=call(c,0x41c54,{}),u=R32(t),b=R32(t+8),d=R32(t+16),p=R32(t+24),own=u?R32(u+780):b?R32(b+48):p?R32(p+40):0;
   if(!u&&!b&&!p&&!d)return CUR_ARROW;if(own==me)return p&&!u&&!b?CUR_BUILD:CUR_HAND;if(own&&(u||b)&&call(c,0x49158,{me,own})==1)return CUR_ENEMY;return CUR_LOOK;}
-void dbg_hover(CPU*c,float bx,float by,float wx,float wy){for(auto&h:hot){Win*w=winof(R32(h.b+0x30));logf_("hot %.0f,%.0f-%.0f,%.0f %s win %s press %d c %d %s",h.x0,h.y0,h.x1,h.y1,R32(h.b+0x28)?gs(R32(h.b+0x28)):"?",w?w->name.c_str():"?",R8(h.b+0x34),(int16_t)R16(h.b+44),bx>=h.x0&&bx<h.x1&&by>=h.y0&&by<h.y1?"<== MOUSE":"");}
+// ---- keys that press buttons. They do it like a finger: down, a moment later up, so everything sounds and moves as usual
+void touch_event(CPU*c,int phase,float x,float y);
+struct Press{std::string name;int stage;uint64_t at;float x,y;};static std::vector<Press> presses;
+static const Hot*button(const std::string&win,const char*name){for(size_t i=hot.size();i--;){Win*w=winof(R32(hot[i].b+0x30));uint32_t n=R32(hot[i].b+0x28);if(w&&n&&w->name==win&&!strcmp(gs(n),name))return &hot[i];}return nullptr;}
+static void press(const char*name){if(presses.size()<12)presses.push_back({name,0,now_ns(),0,0});}
+static const Hot*button(const std::string&name){for(size_t i=hot.size();i--;){Win*w=winof(R32(hot[i].b+0x30));uint32_t n=R32(hot[i].b+0x28);if(w&&w->mission&&n&&name==gs(n))return &hot[i];}return nullptr;}
+static uint32_t ownHQ(CPU*c);
+void keys_poll(CPU*c){if(presses.empty())return;uint64_t t=now_ns();Press&p=presses[0];if(p.stage==1){if(t-p.at>60000000ull){touch_event(c,3,p.x,p.y);p.stage=2;p.at=t;}return;}
+  if(p.stage==2){if(t-p.at>50000000ull)presses.erase(presses.begin());return;}if(!live()||paused()||talking(c)||t-p.at>600000000ull){presses.clear();return;}
+  if(p.name=="@HQ"){uint32_t b=ownHQ(c);if(!b){presses.clear();return;}if(t-p.at<40000000ull)return;float cx,cy;viewCentre(mission()+160,cx,cy);float W=g_lh,H=g_lw;if(!landscape_)std::swap(W,H);float x=W/2+(S32(b+96)-cx)/g_zoom,y=H/2+(S32(b+100)-cy)/g_zoom;p.x=landscape_?H-y:x;p.y=landscape_?x:y;}
+  else{const Hot*h=button(p.name);if(!h)return;p.x=(h->x0+h->x1)/2;p.y=(h->y0+h->y1)/2;}p.stage=1;p.at=t;touch_event(c,0,p.x,p.y);}
+// what the open menu offers, from left to right, the lowest row first. win: the menu
+static std::vector<const Hot*> offers(std::string&win){std::vector<const Hot*> v;for(auto&h:hot){Win*w=winof(R32(h.b+0x30));uint32_t n=R32(h.b+0x28);if(!w||!n||!(buildMenu(w->name)||w->name=="HeroSelectedState"))continue;const char*s=gs(n);if(!strcmp(s,"Build")||!strcmp(s,"Cancel")||!strcmp(s,"FormSquad"))continue;win=w->name;v.push_back(&h);}
+  bool l=landscape_;std::sort(v.begin(),v.end(),[l](const Hot*a,const Hot*b){float ay=l?-a->x0:a->y0,by=l?-b->x0:b->y0,ax=l?a->y0:a->x0,bx=l?b->y0:b->x0;if(fabsf(ay-by)>12)return ay>by;return ax<bx;});return v;}
+// Z X C V B N: the first to sixth of them. false = no such menu is open
+bool key_offer(CPU*c,int k){if(!live()||paused()||talking(c))return false;std::string win;auto v=offers(win);if(win.empty())return false;if(k>=(int)v.size()||!presses.empty())return true;std::string n=gs(R32(v[(size_t)k]->b+0x28));
+  static std::string last;static uint64_t at=0;bool again=last==n&&now_ns()-at<4000000000ull;last=n;at=now_ns();press(n.c_str());if(win=="HeroSelectedState")return true;
+  if(win=="ConstrSlotState"&&!again)return true;       // a building: the first press shows it and its price, the second one builds it
+  press("Build");return true;}
+// 1, 2: the heroes on the left edge, from top to bottom
+bool key_hero(CPU*c,int k){if(!live()||paused()||talking(c))return false;std::vector<const Hot*> v;for(auto&h:hot){Win*w=winof(R32(h.b+0x30));uint32_t n=R32(h.b+0x28);if(w&&n&&w->name=="MissionMap"&&!strncmp(gs(n),"Hero",4))v.push_back(&h);}bool l=landscape_;std::sort(v.begin(),v.end(),[l](const Hot*a,const Hot*b){return l?a->x0>b->x0:a->y0<b->y0;});if(k<(int)v.size()&&presses.empty())press(gs(R32(v[(size_t)k]->b+0x28)));return true;}
+// Escape: the X at the right edge, while there is one
+bool key_close(CPU*c){if(!live()||paused()||talking(c)||!button("MissionMap","Clear"))return false;if(presses.empty())press("Clear");return true;}
+// H: look at the headquarters and choose it
+static uint32_t ownHQ(CPU*c){uint32_t w=R32(0x103948),me=w?call(c,0x41c54,{}):0;if(!w)return 0;w+=836;for(uint32_t b=call(c,0x3e1b0,{w});b;b=call(c,0x3e1b8,{w,b}))if(call(c,0x3a4f8,{b})==1&&R32(b+48)==me)return b;return 0;}
+bool key_hq(CPU*c){if(!live()||paused()||talking(c)||!presses.empty())return false;uint32_t b=ownHQ(c);if(!b)return false;call(c,0x58380,{mission()+52,R32(b+96),R32(b+100)});g_camx=g_camy=0;press("@HQ");return true;}
+void dbg_hover(CPU*c,float bx,float by,float wx,float wy){if(mission()){uint32_t st0=R32(mission()+0x12a68);for(uint32_t off=0x20;off<0x60;off+=4){uint32_t ui=R32(st0+off);if(ui<0x1000000||ui>0x8000000)continue;uint32_t head=R32(ui+0x2d70);if(head<0x1000000||head>0x8000000)continue;int k=0;for(uint32_t n=R32(head);n&&n!=head&&k<60;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e)continue;Win*w=winof(R32(e+0x30));logf_("el +%x %x type %d %s %s hid %d rect %d %d %d %d",off,e,R32(n+0x8c),w?w->name.c_str():"?",R32(e+0x28)?gs(R32(e+0x28)):"-",R8(e+0x24),S32(e+4),S32(e+8),S32(e+12),S32(e+16));}}uint32_t w=R32(0x103948)+836;for(uint32_t b=call(c,0x3e1b0,{w});b;b=call(c,0x3e1b8,{w,b}))if(call(c,0x3a4f8,{b})==1){std::string t;for(int i=0;i<60;i++)t+=std::to_string(i*4)+":"+std::to_string((int)R32(b+4*i))+" ";logf_("HQ %x %s",b,t.c_str());}uint32_t v=mission()+160;logf_("view %d %d %d %d",S32(v),S32(v+4),S32(v+8),S32(v+12));}for(auto&h:hot){Win*w=winof(R32(h.b+0x30));logf_("hot %.0f,%.0f-%.0f,%.0f %s win %s press %d c %d %s",h.x0,h.y0,h.x1,h.y1,R32(h.b+0x28)?gs(R32(h.b+0x28)):"?",w?w->name.c_str():"?",R8(h.b+0x34),(int16_t)R16(h.b+44),bx>=h.x0&&bx<h.x1&&by>=h.y0&&by<h.y1?"<== MOUSE":"");}
   uint32_t m=mission();if(!m)return;uint32_t st=R32(m+0x12a68);logf_("state %x vt %x sel vt %x +14 %x",st,st?R32(st):0,R32(R32(st+4)),R32(R32(R32(st+4))+0x14));uint32_t v=m+160;float W=g_lh,H=g_lw;if(!landscape(c))std::swap(W,H);float cx,cy;viewCentre(v,cx,cy);int X=(int)(cx+(wx-W/2)*g_zoom),Y=(int)(cy+(wy-H/2)*g_zoom);static uint32_t t=0;if(!t)t=gmalloc(32);call(c,0x5602c,{st,(uint32_t)X,(uint32_t)Y,t});uint32_t me=call(c,0x41c54,{});logf_("map %d,%d -> %x %x %x %x me %x",X,Y,R32(t),R32(t+8),R32(t+16),R32(t+24),me);{uint32_t ww=R32(0x103948);logf_("players %x %x",call(c,0x4933c,{ww+292,0}),call(c,0x4933c,{ww+292,1}));}
   uint32_t P[8];uint32_t w=R32(0x103948);for(int i=0;i<4;i++)P[i]=call(c,0x4933c,{w+292,(uint32_t)i});for(int k=0;k<4;k++){uint32_t o=R32(t+8*k);if(!o)continue;std::string q;for(int a=0;a<1200;a+=4)for(int i=0;i<4;i++)if(P[i]&&R32(o+a)==P[i])q+=" +"+std::to_string(a)+"=P"+std::to_string(i);logf_("obj %d vt %x owners%s can %d",k,R32(o),q.c_str(),(int)call(c,R32(R32(R32(st+4))+0x14),{R32(st+4),t}));}}
