@@ -36,6 +36,8 @@ void newmode_art(){static bool done=false;if(done)return;done=true;std::string a
     size_t o=40;for(int f=0;f<4&&o+16<=an.size();f++,o+=16){int x0=(int)px5(an,o),y0=(int)px5(an,o+2),x1=(int)px5(an,o+4),y1=(int)px5(an,o+6),Y=1+c*62;for(int y=y0;y<y1;y++)for(int X=x0;X<x1;X++){uint32_t q=px5(fl,52+2*((size_t)y*fw+X));int r=q>>11,g=q>>6&31,b=q>>1&31;if(std::max(r,std::max(g,b))-std::min(r,std::min(g,b))>9)q=recolor(q,TEAMRGB[4+c]);size_t d=52+2*((size_t)(Y+y-y0)*256+x+X-x0);sheet[d]=(uint8_t)q;sheet[d+1]=(uint8_t)(q>>8);}
       auto set=[&](int X,int y,uint32_t q){size_t d=52+2*((size_t)(Y+y)*256+x+X);sheet[d]=(uint8_t)q;sheet[d+1]=(uint8_t)(q>>8);};
       for(int y=8;y<28;y++)for(int X=8;X<30;X++){uint32_t q=px5(fl,52+2*((size_t)(gy+y)*fw+gx+X));if(q&1)set(X,y,q);}for(int y=0;y<14;y++)for(int X=0;X<14;X++)if(EMBLEM[c][y][X]!='.')set(12+X,11+y,shade(EMBLEM[c][y][X],TEAMRGB[4+c]));
+      for(int y=0;y<14;y++)if(EMBLEM[c][y][13]!='.'&&EMBLEM[c][y][13]!='k')set(26,11+y,shade('k',TEAMRGB[4+c])); // the flame reaches the edge: its outline goes one further
+     
       p2(o,(uint32_t)x);p2(o+2,(uint32_t)Y);p2(o+4,(uint32_t)(x+x1-x0));p2(o+6,(uint32_t)(Y+y1-y0));x+=x1-x0+2;}
     vfs_mem(a+"graphics/"+dst[c],an);}
   vfs_mem(w+"pvr/13.pvr",sheet);
