@@ -40,9 +40,9 @@ static void text(const std::string&s,float x,float y,float k,int align=0,uint32_
 static std::string fit(std::string s,float k,float w){while(s.size()>1&&width(s,k)>w){s.pop_back();while(!s.empty()&&((uint8_t)s.back()&0xc0)==0x80)s.pop_back();}return s;}
 static float para(const std::string&s,float x,float y,float w,float k,int align,uint32_t mul=0xffffff){std::string line,word;float lh=font().h*k*1.02f;auto flush=[&]{if(!line.empty())text(line,align==1?x+w/2:x,y+lh/2,k,align,mul);y+=lh;line.clear();};for(size_t i=0;i<=s.size();i++){if(i<s.size()&&s[i]!=' '){word+=s[i];continue;}if(!line.empty()&&width(line+" "+word,k)>w)flush();line+=(line.empty()?"":" ")+word;word.clear();}flush();return y;}
 // ---------------------------------------------------------------- widgets
-enum Screen{OFF,MODE,GAMES,LOBBY,RESULTS};static Screen screen=OFF;static int pick=-1;
+enum Screen{OFF,MODE,GAMES,LOBBY,RESULTS,ADDRESS};static std::string typed;static uint64_t gamesAt=0;static Screen screen=OFF;static int pick=-1;
 struct Btn{R4 r;int id;};static std::vector<Btn> btns;static int held=-1;
-enum{B_NEW=1,B_CLASSIC,B_BACK,B_CREATE,B_PREV,B_NEXT,B_ROLL,B_START,B_CLOSE,B_DONE,B_GAME=100,B_SLOT=200,B_SWATCH=300,B_COLOR=400};
+enum{B_NEW=1,B_CLASSIC,B_BACK,B_CREATE,B_PREV,B_NEXT,B_ROLL,B_START,B_CLOSE,B_DONE,B_ADDRESS,B_JOIN,B_DEL,B_KEY=50,B_GAME=100,B_SLOT=200,B_SWATCH=300,B_COLOR=400};
 static void hit(R4 r,int id){btns.push_back({r,id});}
 static void button(const std::string&t,R4 r,int id,bool on=true,float k=.8f){int st=!on?2:held==id?1:0;static const R4 src[3]={{5,4,157,49},{5,59,157,50},{8,120,151,41}};frame(ui(13),src[st],r,16,std::min(.8f,r.h/49),1);float q=std::min(k,r.h*.62f/font().h*1.25f);while(q>.3f&&width(t,q)>r.w-14)q-=.03f;text(t,r.x+r.w/2,r.y+r.h/2,q,1,on?0xffffff:0x9a9a9a);if(on)hit(r,id);}
 static void stone(R4 r){frame(ui(19),{13,13,238,271},r,24,.6f);}
@@ -69,10 +69,13 @@ static void drawMode(){title("Multiplayer");bool wide=W>H;float w=std::min(W-16,
   for(int i=0;i<2;i++){stone({x,y,w,hh});if(wide){button(T[i],{x+14,y+hh/2-26,150,52},B_NEW+i,true,1);inset({x+174,y+12,w-188,hh-24});para(D[i],x+184,y+18,w-208,.6f,0);}else{button(T[i],{x+w/2-85,y+10,170,46},B_NEW+i,true,1);inset({x+12,y+60,w-24,hh-70});para(D[i],x+22,y+64,w-44,.55f,1);}y+=hh+6;}
   button("Back",{W/2-65,std::min(H-44,y+2),130,40},B_BACK);}
 static void drawGames(){title("New");bool wide=W>H;float w=std::min(W-16,400.f),x=(W-w)/2,top=46,bot=H-50;stone({x,top,w,bot-top});button("Create game",{x+w/2-95,top+10,190,44},B_CREATE,true,.9f);float y=top+62;text("Games nearby",x+18,y+8,.55f);y+=18;R4 list={x+12,y,w-24,bot-y-12};inset(list);auto&F=match::found();
-  if(F.empty())para("Looking for games on this network...",list.x+10,list.y+list.h/2-10,list.w-20,.5f,1,0xc8c8c8);
+  if(F.empty()){bool late=now_ns()-gamesAt>9000000000ull;const char*t=match::other_version()?"Somebody close by has a different version of the game. Everyone needs the same one.":late?"Still looking... Are both devices on the same Wi-Fi, not a guest network or a VPN? You can also join with the address the other player sees.":"Looking for games on this network...";para(t,list.x+10,list.y+(late?10:list.h/2-10),list.w-20,.5f,1,0xc8c8c8);}
   float rh=wide?30:36,yy=list.y+4;for(size_t i=0;i<F.size()&&yy+rh<list.y+list.h;i++){auto&f=F[i];R4 r={list.x+4,yy,list.w-8,rh-2};bool ok=!f.playing&&f.room>0;box(r,held==(int)(B_GAME+i)?0xb0b0a0:0x4a5a50,.55f);text(fit(f.name,.6f,r.w*.45f),r.x+8,r.y+r.h/2,.6f,0,ok?0xffffff:0x909090);text(f.playing?"Playing":f.room?std::to_string(f.players)+(f.players==1?" player":" players"):"Full",r.x+r.w-8,r.y+r.h/2,.5f,2,ok?0x9af0b0:0x909090);if(ok)hit(r,B_GAME+(int)i);yy+=rh;}
-  button("Back",{W/2-65,H-44,130,40},B_BACK);}
-static void drawLobby(){auto&L=match::lobby();bool host=match::role()==match::HOST,wide=W>H;title(host?"Your game":match::joined()?std::string(L.s[0].name)+"'s game":"Joining...");
+  button("Back",{W/2-135,H-44,130,40},B_BACK);button("Enter address",{W/2+5,H-44,130,40},B_ADDRESS,true,.7f);}
+static void drawAddress(){title("Enter address");bool wide=W>H;float w=std::min(W-16,300.f),x=(W-w)/2,top=42,bot=H-48;stone({x,top,w,bot-top});para("The address shown above the other player's lobby:",x+12,top+8,w-24,.45f,1,0xd0e0d8);inset({x+16,top+36,w-32,30});text(typed.empty()?"192.168.1.20":typed,W/2,top+51,.75f,1,typed.empty()?0x707870:0xffffff);
+  float y=top+72,kh=std::min(wide?34.f:56.f,(bot-y-10)/4),kw=(w-32)/3;static const char*const K[12]={"1","2","3","4","5","6","7","8","9",".","0","<"};for(int i=0;i<12;i++)button(K[i],{x+16+kw*(i%3)+2,y+kh*(i/3)+1,kw-4,kh-2},i==11?(int)B_DEL:B_KEY+(K[i][0]=='.'?10:K[i][0]-'0'),true,.9f);
+  button("Back",{W/2-135,H-44,130,40},B_BACK);button("Join",{W/2+5,H-44,130,40},B_JOIN,std::count(typed.begin(),typed.end(),'.')==3&&typed.back()!='.');}
+static void drawLobby(){auto&L=match::lobby();bool host=match::role()==match::HOST,wide=W>H;title(host?"Your game"+(match::address().empty()?std::string():": "+match::address()):match::joined()?std::string(L.s[0].name)+"'s game":"Joining...");
   bool run=match::playing();int n=0;for(auto&s:L.s)n+=s.kind!=0;bool edit=host&&!run;
   R4 a,b;if(wide){float w=std::min(W-12,520.f),x=(W-w)/2;a={x,42,w*.56f,H-42-48};b={x+w*.56f+4,42,w*.44f-4,H-42-48};}else{float w=std::min(W-10,400.f),x=(W-w)/2,h=std::min(H-42-48-4-156.f,310.f);a={x,42,w,h};b={x,46+h,w,std::min(H-42-48-4-h,200.f)};}
   stone(a);stone(b);float rh=(a.h-18)/8;
@@ -98,14 +101,18 @@ struct Tap{float x=0,y=0;bool up=false;int low=-9999;};static Tap taps[2];static
 void ui_menu_rect(const char*w,int y2,float cx,float cy,bool up){int k=!strcmp(w,"MultiplayerMenu")?0:!strcmp(w,"ScrollableStatisticsFrame")?1:-1;if(k<0)return;if(k)statsUp=true;Tap&t=taps[k];
   if(up!=t.up||(k?cx<=t.x:y2>=t.low)){t.low=y2;t.up=up;t.x=cx;t.y=cy;}}
 bool ui_active(){return screen!=OFF;}
-static void go(Screen s){screen=s;held=-1;pick=-1;}
+static void go(Screen s){if(s==GAMES)gamesAt=now_ns();screen=s;held=-1;pick=-1;}
 static void act(int id){auto&L=match::lobby();if(id==0)return;
-  if(id==B_NEW){match::search();go(GAMES);}else if(id==B_CLASSIC)go(OFF);
-  else if(id==B_BACK){if(screen==MODE){go(OFF);tapWhich=0;tapping=1;}else if(screen==RESULTS)act(B_DONE);else if(screen==GAMES){match::leave();match::clear_notice();go(MODE);}else{match::leave();match::search();go(GAMES);}}
+  if(id==B_NEW){match::search();go(GAMES);}else if(id==B_CLASSIC){go(OFF);match::search();} /* keeps finding devices nearby for the classic lobby, see net.cpp */
+  else if(id==B_ADDRESS){if(typed.empty()){std::string a=match::address();size_t q=a.find(" or ");if(q!=std::string::npos)a=a.substr(0,q);q=a.rfind('.');if(q!=std::string::npos)typed=a.substr(0,q+1);}go(ADDRESS);}
+  else if(id>=B_KEY&&id<=B_KEY+10){if(typed.size()<15)typed+=id==B_KEY+10?'.':(char)('0'+id-B_KEY);}else if(id==B_DEL){if(!typed.empty())typed.pop_back();}
+  else if(id==B_JOIN){match::clear_notice();if(match::join_address(typed))go(LOBBY);else ui_toast("That is not a complete address");}
+  else if(id==B_BACK){if(screen==ADDRESS)go(GAMES);else if(screen==MODE){go(OFF);tapWhich=0;tapping=1;}else if(screen==RESULTS)act(B_DONE);else if(screen==GAMES){match::leave();match::clear_notice();go(MODE);}else{match::leave();match::search();go(GAMES);}}
   else if(id==B_CREATE){match::host();go(LOBBY);}else if(id>=B_GAME&&id<B_SLOT){size_t i=(size_t)(id-B_GAME);if(i<match::found().size()){match::clear_notice();match::Found f=match::found()[i];match::join(f);go(LOBBY);}}
   else if(id==B_PREV)match::set_map((L.map+16)%18+1,L.seed);else if(id==B_NEXT)match::set_map(L.map%18+1,L.seed);else if(id==B_ROLL)match::set_map(L.map,(uint32_t)((L.seed*48271ull+(now_ns()>>12&0xffff))%999983+1));
   else if(id==B_DONE){tapWhich=1;tapping=1;}else if(id==B_START)match::start();else if(id==B_CLOSE)pick=-1;else if(id>=B_COLOR){if(match::set_color(pick,id-B_COLOR))pick=-1;}else if(id>=B_SWATCH)pick=id-B_SWATCH;else if(id>=B_SLOT)match::cycle_slot(id-B_SLOT);}
 void ui_touch(int ph,float fx,float fy){float x=fx*W,y=fy*H;int at=-1;for(auto&b:btns)if(b.r.has(x,y))at=b.id;if(ph==0)held=at;else if(ph==1){if(at!=held)held=-1;}else{int h=held;held=-1;if(h>=0&&h==at)act(h);}}
+bool ui_key(int k){if(screen!=ADDRESS)return false;if(k>='0'&&k<='9')act(B_KEY+k-'0');else if(k=='.')act(B_KEY+10);else if(k==8)act(B_DEL);else if(k==13)act(B_JOIN);else return false;return true;}
 bool ui_back(){if(screen==OFF)return false;if(pick>=0)pick=-1;else act(B_BACK);return true;}
 // ---------------------------------------------------------------- every frame
 void newmode_launch(CPU*c);bool newmode_over(CPU*c);void ui_tap(CPU*c,float dx,float dy,int phase);
@@ -114,7 +121,8 @@ void ui_poll(CPU*c){match::poll();board.clear();if(g_new.on&&paused()&&mission_t
   if(match::launching()){go(OFF);lastTop=vt;over=statsUp=false;newmode_launch(c);return;}
   if(newmode_over(c)){match::ended();over=true;}
   if(vt!=lastTop){if(vt==VT_MULTI&&lastTop==VT_MAIN&&screen==OFF)go(match::role()!=match::NONE?LOBBY:MODE);lastTop=vt;}
-  bool menu=vt==VT_MAIN||vt==VT_MULTI;if(over&&menu){over=false;if(screen==RESULTS)go(OFF);}if(over&&statsUp&&screen==OFF)go(RESULTS);
+  bool menu=vt==VT_MAIN||vt==VT_MULTI;if(screen==OFF&&!g_new.on&&(vt==VT_MAIN||R32(0x103b1c)))match::idle();
+if(over&&menu){over=false;if(screen==RESULTS)go(OFF);}if(over&&statsUp&&screen==OFF)go(RESULTS);
   if(menu&&screen==OFF&&!g_new.on&&match::role()!=match::NONE)go(LOBBY);             // back from the battle: the lobby is still there
   if(screen==LOBBY&&match::role()==match::NONE){ui_toast(match::notice());match::clear_notice();match::search();go(GAMES);}
   if(screen==OFF&&!g_new.on&&!match::notice().empty()&&vt==VT_MULTI){ui_toast(match::notice());match::clear_notice();}
@@ -125,10 +133,10 @@ static void drawBoard(int w,int h){float u=w>h?std::min(w/480.f,h/320.f):std::mi
   if(redo){last=k;S=u;cw=mw=(int)(bw*u);ch=mh=(int)(bh*u);W=bw;H=bh;cv.assign((size_t)cw*ch*4,0);box({0,0,W,H},0x201810,.82f);text("Player",8,12,.48f,0,0xc8d8d0);text("Flags",118,12,.48f,1,0xc8d8d0);text("Units",152,12,.48f,1,0xc8d8d0);
     for(size_t i=0;i<board.size();i++){auto&r=board[i];float yy=22+rh*i;auto&s=g_new.s[r.slot];if(r.slot==g_new.local)box({2,yy,W-4,rh-1},0x58786a,.6f);swatch({6,yy+2,17,rh-5},s.color,r.out);uint32_t m=r.out?0x808080:0xffffff;text(fit(s.name,.46f,66),28,yy+rh/2-.5f,.46f,0,m);if(r.out)text("Defeated",138,yy+rh/2-.5f,.46f,1,0x7070f0);else{text(std::to_string(r.flags),118,yy+rh/2-.5f,.46f,1);text(std::to_string(r.units)+"/"+std::to_string(r.limit),152,yy+rh/2-.5f,.46f,1);}}}
   gl_overlay(cv.data(),cw,ch,redo,x/sw,y/sh,(x+bw)/sw,(y+bh)/sh);}
-static std::string key(){std::string k;auto a=[&](long v){k+=std::to_string(v)+",";};a(screen);a(pick);a(held);a(match::role());a(match::joined());a(match::playing());auto&L=match::lobby();a(L.map);a(L.seed);a(L.mine);for(auto&s:L.s){a(s.kind);a(s.color);k+=s.name;}if(screen==GAMES)for(auto&f:match::found()){k+=f.name;a(f.players);a(f.room);a(f.playing);}if(screen==LOBBY)a(cur?cur->done*1000+cur->map:0),a(cur?cur->seed:0),a(cur?cur->n:0);return k;}
+static std::string key(){std::string k;auto a=[&](long v){k+=std::to_string(v)+",";};a(screen);a(pick);a(held);a(match::role());a(match::joined());a(match::playing());auto&L=match::lobby();a(L.map);a(L.seed);a(L.mine);for(auto&s:L.s){a(s.kind);a(s.color);k+=s.name;}if(screen==GAMES)for(auto&f:match::found()){k+=f.name;a(f.players);a(f.room);a(f.playing);}if(screen==GAMES){a(now_ns()-gamesAt>9000000000ull);a(match::other_version());}if(screen==ADDRESS)k+=typed;if(screen==LOBBY)k+=match::address();if(screen==LOBBY)a(cur?cur->done*1000+cur->map:0),a(cur?cur->seed:0),a(cur?cur->n:0);return k;}
 void ui_draw(int w,int h){static std::string last,lastT;static int lw=0,lh=0;if(w<1||h<1)return;
   if(screen!=OFF){float q=std::min(1.f,1600.f/std::max(w,h));int nw=(int)(w*q),nh=(int)(h*q);std::string k=key();std::string t=now_ns()-toastAt<4500000000ull?toast:"";k+=t;bool redo=k!=last||nw!=cw||nh!=ch;
-    if(redo){last=k;cw=nw;ch=nh;S=cw>ch?std::min(cw/480.f,ch/320.f):std::min(cw/320.f,ch/480.f);W=cw/S;H=ch/S;cv.assign((size_t)cw*ch*4,0);btns.clear();back();if(screen==MODE)drawMode();else if(screen==GAMES)drawGames();else if(screen==RESULTS)drawResults();else drawLobby();
+    if(redo){last=k;cw=nw;ch=nh;S=cw>ch?std::min(cw/480.f,ch/320.f):std::min(cw/320.f,ch/480.f);W=cw/S;H=ch/S;cv.assign((size_t)cw*ch*4,0);btns.clear();back();if(screen==MODE)drawMode();else if(screen==GAMES)drawGames();else if(screen==ADDRESS)drawAddress();else if(screen==RESULTS)drawResults();else drawLobby();
       if(!t.empty()){float tw=std::min(W-20,width(t,.55f)+24);R4 r={(W-tw)/2,H-82,tw,26};box(r,0x101020,.88f);text(t,W/2,r.y+13,std::min(.55f,(tw-16)/std::max(1.f,width(t,1))),1,0x80e0ff);}}
     if(g_verbose&&redo)logf_("screen %d drawn %dx%d",screen,cw,ch);gl_overlay(cv.data(),cw,ch,redo,0,0,1,1);lastT.clear();return;}
   last.clear();if(!g_new.on)return;if(!board.empty()){lastT.clear();drawBoard(w,h);return;}std::string t=match::waiting();if(t.empty()&&now_ns()-toastAt<4500000000ull)t=toast;if(t.empty()){lastT.clear();return;}

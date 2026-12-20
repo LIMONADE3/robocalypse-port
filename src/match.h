@@ -12,6 +12,12 @@ std::string notice();                                   // why we are back where
 void clear_notice();
 void host();void search();void join(const Found&f);void leave();      // leave: close or quit the lobby, stop searching
 bool joined();                                          // the host has let us in
+void idle();                                            // stop looking for others
+std::string address();                                  // how others reach this device, "192.168.1.20"
+bool join_address(const std::string&ip);                // join a game whose address was typed in
+bool other_version();                                   // somebody close by uses a version we cannot play with
+std::vector<uint32_t> nearby();                         // addresses of devices that answered lately
+struct Iface{uint32_t ip,mask;};std::vector<Iface> ifaces(); // our own network connections
 void set_map(int map,uint32_t seed);void cycle_slot(int i);bool set_color(int slot,int color);  // slot = mine, or a computer's for the host
 bool start();                                           // host: needs two players at least
 bool launching();                                       // true once: the match begins, g_new is filled in

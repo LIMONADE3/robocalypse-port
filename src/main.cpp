@@ -64,7 +64,7 @@ static void camera(CPU*c){static uint32_t last=0;uint32_t n=SDL_GetTicks();float
   auto on=[&](int a,int b){return keys[a]||keys[b];};
   float x=(float)on(SDLK_d,SDLK_RIGHT)-(float)on(SDLK_a,SDLK_LEFT),y=(float)on(SDLK_s,SDLK_DOWN)-(float)on(SDLK_w,SDLK_UP);if(x&&y){x*=.7071f;y*=.7071f;}
   if(x||y)cam_move(c,x*380*dt,y*380*dt);}
-static void key(CPU*c,int k,bool dn){bool was=keys[k];keys[k]=dn;if(!dn||was)return;if(k==SDLK_ESCAPE){if(!ui_back())pause_key(c);}else if(cmd(k)&&cam_ready(c))cmd_press(c,cmd(k));}
+static void key(CPU*c,int k,bool dn){bool was=keys[k];keys[k]=dn;if(!dn||was)return;if(k>=SDLK_KP_1&&k<=SDLK_KP_0&&ui_key(k==SDLK_KP_0?'0':'1'+k-SDLK_KP_1))return;if(ui_key(k==SDLK_KP_PERIOD?'.':k==SDLK_KP_ENTER?13:k))return;if(k==SDLK_ESCAPE){if(!ui_back())pause_key(c);}else if(cmd(k)&&cam_ready(c))cmd_press(c,cmd(k));}
 static void wheel(CPU*c,float d,float mx,float my){if(!cam_ready(c)||!d)return;float x0,y0,s=units(x0,y0),z=g_zoom_want;g_zoom_want=std::min(2.2f,std::max(.7f,z*powf(.88f,d)));
   // keep the spot under the pointer where it is
   int w,h;SDL_GetWindowSize(W,&w,&h);bool land=ori<2;float gx=(mx-x0)/s,gy=(my-y0)/s;float cx=(land?g_lh:g_lw)/2.f,cy=(land?g_lw:g_lh)/2.f;

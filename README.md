@@ -66,6 +66,12 @@ Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged
 
 Code: `src/mapgen.cpp` maps, `src/newmode.cpp` rules inside the game, `src/match.cpp` network, `src/lobby.cpp` screens.
 
+## If devices do not see each other
+New mode looks for others in several ways (broadcast on every connection, then each address of the local network one by one) and answers
+come back through most firewalls by themselves. If nothing shows up: both on the same Wi-Fi (not a guest network, no "device isolation"
+in the router), VPNs off, same version. "Enter address" joins with the address shown above the host's lobby. Classic mode needs
+Robocalypse allowed in the Windows firewall (private and public) when the PC creates the game.
+
 ## Crossplay
 * Same Wi-Fi: Multiplayer -> Local -> one player taps Create, the others tap Join. Allow the game through
   the Windows firewall.

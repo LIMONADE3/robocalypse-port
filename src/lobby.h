@@ -5,6 +5,7 @@ struct CPU;
 bool ui_active();                                 // one of our own screens covers the game
 void ui_poll(CPU*c);                              // every frame
 void ui_touch(int phase,float x,float y);         // window fractions
+bool ui_key(int key);                             // typing an address
 bool ui_back();                                   // Escape
 void ui_draw(int w,int h);                        // after the game's picture
 void ui_toast(const std::string&s);               // a line of text over the battlefield

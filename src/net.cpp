@@ -1,5 +1,6 @@
 // BSD sockets: the game's own UDP multiplayer, unchanged on the wire, on every host OS
 #include "rt.h"
+#include "match.h"
 #include <stdlib.h>
 #ifdef _WIN32
 #include <winsock2.h>
@@ -42,6 +43,8 @@ H(h_setsockopt){SOCKET s;if(!get(A0,s))RET(~0u);uint32_t lv=A1,o=A2,v=A3,n=R32(c
   if(O<0){if(g_verbose)logf_("setsockopt %x/%d ignored",lv,o);RET(0);}
   if(o==12&&g_verbose)logf_("join multicast group %d.%d.%d.%d",G[v],G[v+1],G[v+2],G[v+3]);
   if(L==IPPROTO_IP&&O==IP_TTL){int t=64;setsockopt(s,L,O,OPT(&t),4);RET(0);}
+  // listen for the classic mode's announcements on every network connection, not only the one the system likes best
+  if(o==12&&n>=8&&g_bind.empty())for(auto&f:match::ifaces()){uint8_t m[8];memcpy(m,G+v,4);memcpy(m+4,&f.ip,4);setsockopt(s,L,O,OPT(m),8);}
   if(setsockopt(s,L,O,OPT(G+v),n)){if(o==12||o==13||o==11||o==10){if(g_verbose)logf_("multicast option %d failed (%d), continuing",o,lasterr());RET(0);}FAIL;}
 #if !defined(_WIN32)&&defined(SO_REUSEPORT)
   if(L==SOL_SOCKET&&O==SO_REUSEADDR)setsockopt(s,L,SO_REUSEPORT,G+v,n);
@@ -56,7 +59,8 @@ H(h_ioctl){SOCKET s;if(!get(A0,s))RET(~0u);if(A1==0x8004667e){
   RET(0);}logf_("ioctl %x",A1);RET(0);}
 H(h_sendto){SOCKET s;if(!get(A0,s))RET(~0u);sockaddr_in a=in(arg(c,4));uint32_t ip=ntohl(a.sin_addr.s_addr);int r=(int)sendto(s,(const char*)G+A1,A2,0,(sockaddr*)&a,sizeof a);
   static int seen=0;if(g_verbose&&seen++<40)logf_("sendto %s:%d len %d -> %d",inet_ntoa(a.sin_addr),ntohs(a.sin_port),A2,r);
-  if((ip>>28)==14||ip==0xffffffff){for(auto&p:g_peers){a.sin_addr.s_addr=inet_addr(p.c_str());sendto(s,(const char*)G+A1,A2,0,(sockaddr*)&a,sizeof a);}if(!g_peers.empty())RET(A2);}
+  if((ip>>28)==14||ip==0xffffffff){for(auto&p:g_peers){a.sin_addr.s_addr=inet_addr(p.c_str());sendto(s,(const char*)G+A1,A2,0,(sockaddr*)&a,sizeof a);}
+    if(g_bind.empty())for(auto&f:match::ifaces()){a.sin_addr.s_addr=f.ip|~f.mask;sendto(s,(const char*)G+A1,A2,0,(sockaddr*)&a,sizeof a);}for(uint32_t n:match::nearby()){a.sin_addr.s_addr=n;sendto(s,(const char*)G+A1,A2,0,(sockaddr*)&a,sizeof a);}RET(A2);}
   if(r<0)FAIL;RET(r);}
 H(h_send){SOCKET s;if(!get(A0,s))RET(~0u);int r=(int)send(s,(const char*)G+A1,A2,0);if(r<0)FAIL;RET(r);}
 H(h_recvfrom){SOCKET s;if(!get(A0,s))RET(~0u);sockaddr_in a;socklen_t n=sizeof a;int r=(int)recvfrom(s,(char*)G+A1,A2,0,(sockaddr*)&a,&n);if(r<0)FAIL;uint32_t p=arg(c,4);if(p)out(p,a);RET(r);}

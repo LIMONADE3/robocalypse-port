@@ -17,6 +17,11 @@ static void nonblock(SOCKET s){u_long v=1;ioctlsocket(s,FIONBIO,&v);DWORD n;BOOL
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
+#include <net/if.h>
+#ifdef __APPLE__
+#include <ifaddrs.h>
+#endif
 typedef int SOCKET;
 #define closesocket close
 static void sinit(){}
@@ -46,6 +51,22 @@ static const char*myname(){return g_name.c_str();}
 static std::string ipstr(uint32_t ip){in_addr a;a.s_addr=ip;return inet_ntoa(a);}
 static void send(uint32_t ip,uint16_t port,const Out&o){if(!open_)return;sockaddr_in a;memset(&a,0,sizeof a);a.sin_family=AF_INET;a.sin_addr.s_addr=ip;a.sin_port=htons(port);
   if(lossy())return;sendto(sock,(const char*)o.b.data(),(int)o.b.size(),0,(sockaddr*)&a,sizeof a);}
+static std::map<uint32_t,uint64_t> near_;static uint64_t otherAt=0;
+// our addresses and how large each network is
+std::vector<Iface> ifaces(){static std::vector<Iface> v;static uint64_t at=0;if(at&&ns()-at<5000*MS)return v;at=ns();v.clear();sinit();auto add=[&](uint32_t ip,uint32_t mask){uint32_t h=ntohl(ip);if(!h||(h>>24)==127||(h>>16)==0xa9fe)return;for(auto&f:v)if(f.ip==ip)return;v.push_back({ip,mask});};
+#ifdef _WIN32
+  SOCKET s=socket(AF_INET,SOCK_DGRAM,0);INTERFACE_INFO t[32];DWORD n=0;if(s!=INVALID_SOCKET){if(!WSAIoctl(s,SIO_GET_INTERFACE_LIST,0,0,t,sizeof t,&n,0,0))for(DWORD i=0;i<n/sizeof*t;i++)if(t[i].iiFlags&IFF_UP)add(t[i].iiAddress.AddressIn.sin_addr.s_addr,t[i].iiNetmask.AddressIn.sin_addr.s_addr);closesocket(s);}
+#elif defined(__APPLE__)
+  ifaddrs*l=nullptr;if(!getifaddrs(&l)){for(ifaddrs*i=l;i;i=i->ifa_next)if(i->ifa_addr&&i->ifa_addr->sa_family==AF_INET&&(i->ifa_flags&IFF_UP))add(((sockaddr_in*)i->ifa_addr)->sin_addr.s_addr,i->ifa_netmask?((sockaddr_in*)i->ifa_netmask)->sin_addr.s_addr:htonl(0xffffff00u));freeifaddrs(l);}
+#else
+  int s=::socket(AF_INET,SOCK_DGRAM,0);if(s>=0){ifreq r[32];ifconf c;c.ifc_len=sizeof r;c.ifc_req=r;if(!ioctl(s,SIOCGIFCONF,&c))for(int i=0;i<(int)(c.ifc_len/sizeof*r);i++){uint32_t ip=((sockaddr_in*)&r[i].ifr_addr)->sin_addr.s_addr,m=htonl(0xffffff00u);ifreq q=r[i];if(!ioctl(s,SIOCGIFFLAGS,&q)&&!(q.ifr_flags&IFF_UP))continue;q=r[i];if(!ioctl(s,SIOCGIFNETMASK,&q))m=((sockaddr_in*)&q.ifr_netmask)->sin_addr.s_addr;add(ip,m);}::close(s);}
+#endif
+  return v;}
+std::string address(){static std::string a;static uint64_t at=0;if(at&&ns()-at<5000*MS)return a;at=ns();a.clear();sinit();SOCKET s=socket(AF_INET,SOCK_DGRAM,0);if((intptr_t)s>=0){sockaddr_in d;memset(&d,0,sizeof d);d.sin_family=AF_INET;d.sin_port=htons(53);d.sin_addr.s_addr=inet_addr("8.8.8.8"); /* sends nothing, only asks which connection would be used */
+    socklen_t n=sizeof d;if(!connect(s,(sockaddr*)&d,sizeof d)&&!getsockname(s,(sockaddr*)&d,&n)&&d.sin_addr.s_addr)a=ipstr(d.sin_addr.s_addr);closesocket(s);}auto v=ifaces();for(auto&f:v)if(a.empty())a=ipstr(f.ip);
+  for(auto&f:v){std::string x=ipstr(f.ip);if(x!=a&&x.compare(0,8,"192.168.")==0&&a.compare(0,8,"192.168.")){a+=" or "+x;break;}}return a;}
+std::vector<uint32_t> nearby(){std::vector<uint32_t> v;for(auto&k:near_)if(ns()-k.second<600000*MS)v.push_back(k.first);return v;}
+bool other_version(){return otherAt&&ns()-otherAt<8000*MS;}
 static void shut(){if(open_)closesocket(sock);open_=false;}
 static bool opens(uint16_t port){shut();sinit();sock=socket(AF_INET,SOCK_DGRAM,0);if((intptr_t)sock<0)return false;int one=1;setsockopt(sock,SOL_SOCKET,SO_BROADCAST,(const char*)&one,sizeof one);
 #ifndef _WIN32
@@ -66,7 +87,9 @@ void host(){leave();newid();note.clear();R=HOST;L=Lobby();L.map=1;L.seed=me%9999
   if(getenv("ROBO_SEED"))L.seed=(uint32_t)atoi(getenv("ROBO_SEED"));
 #endif
  setslot(0,1,myname(),0);L.mine=0;if(!opens(PORT)){opens(0);note="Another program uses the network port, others cannot join";}}
-void search(){leave();newid();R=NONE;F.clear();opens(0);sentAt=0;}
+void search(){leave();newid();R=NONE;F.clear();if(!opens(PORT))opens(0);sentAt=0;} // the same port on both sides: a message we sent to somebody lets their answer through our firewall
+void idle(){if(R==NONE&&!run&&open_){shut();F.clear();}}
+bool join_address(const std::string&s){uint32_t ip=inet_addr(s.c_str());if(ip==0xffffffffu||!ip||std::count(s.begin(),s.end(),'.')!=3)return false;Found f;f.ip=ip;f.port=PORT;join(f);return true;}
 void join(const Found&f){hip=f.ip;hport=f.port;R=CLIENT;in_=false;joinAt=heard=ns();sentAt=0;colorSeq=colorAck=0;lastMatch=0;L=Lobby();}
 void leave(){if(open_){Out o(BYE);o.u32(me);for(int k=0;k<3;k++){if(R==CLIENT)send(hip,hport,o);if(R==HOST)for(auto&p:peers)send(p.ip,p.port,o);}}shut();R=NONE;in_=false;peers.clear();F.clear();endmatch();}
 void set_map(int m,uint32_t seed){if(R!=HOST||run)return;L.map=m;L.seed=seed;dirty();}
@@ -88,8 +111,9 @@ static void drop(size_t i,const char*why){Peer&p=peers[i];gone(p,why);if(L.s[p.s
 static void turnsOut(Peer&p){if(p.want>=turns.size())return;Out o(TURNS);o.u32(matchId);o.u32(p.orderSeq);o.u32(p.want);size_t at=o.b.size();o.u8(0);int n=0;for(size_t t=p.want;t<turns.size()&&n<200;t++){if(n&&o.b.size()+1+turns[t].size()*29>1150)break;o.u8((uint32_t)turns[t].size());for(auto&x:turns[t]){o.u8(x.slot);o.raw(x.d,28);}n++;}o.b[at]=(uint8_t)n;send(p.ip,p.port,o);p.sent=ns();}
 static void statusOut(){Out o(STATUS);o.u32(me);o.u32(matchId);o.u8(!local?2:live?1:0);o.u32((uint32_t)turns.size());o.u32(exec_);uint32_t ht=myHash.empty()?0:myHash.rbegin()->first;o.u32(ht);o.u32(ht?myHash.rbegin()->second:0);size_t n=std::min(mineOut.size(),MAXORDERS);o.u32(orderAcked);o.u8((uint32_t)n);for(size_t i=0;i<n;i++)o.raw(mineOut[i].d,28);send(hip,hport,o);sentAt=ns();}
 static void check(Peer&p){for(auto i=p.hash.begin();i!=p.hash.end();){auto m=myHash.find(i->first);if(m==myHash.end()){if(i->first<exec_)i=p.hash.erase(i);else ++i;continue;}if(m->second!=i->second&&!desync){desync=true;logf_("OUT OF STEP with %s at turn %u: %08x here, %08x there",L.s[p.slot].name,i->first,m->second,i->second);}else if(g_verbose&&m->second==i->second)logf_("in step with %s at turn %u %08x",L.s[p.slot].name,i->first,m->second);i=p.hash.erase(i);}}
-static void hostPacket(int t,In&in,uint32_t ip,uint16_t port){
-  if(t==WHO){Out o(HERE);o.u8(humans());int room=0;for(auto&s:L.s)room+=s.kind==0;o.u8(room);o.u8(L.map);o.u8(run);o.str(L.s[0].name,20);send(ip,port,o);return;}
+static Out here(){Out o(HERE);o.u8(humans());int room=0;for(auto&s:L.s)room+=s.kind==0;o.u8(room);o.u8(L.map);o.u8(run);o.str(L.s[0].name,20);return o;}
+static void hostPacket(int t,In&in,uint32_t ip,uint16_t port){if(t==HERE)return;
+  if(t==WHO){send(ip,port,here());return;}
   uint32_t id=in.u32();Peer*p=nullptr;size_t pi=0;for(;pi<peers.size();pi++)if(peers[pi].id==id){p=&peers[pi];break;}
   if(t==JOIN){char nm[20];in.str(nm,20);int col=(int)in.u8();if(in.bad)return;if(!p){int s=-1;if(!run)for(int i=1;i<8&&s<0;i++)if(!L.s[i].kind)s=i;if(s<0){Out o(FULL);o.u8(run);send(ip,port,o);return;}setslot(s,1,nm,col&7);Peer q{};q.ip=ip;q.port=port;q.id=id;q.slot=s;q.seen=ns();peers.push_back(q);dirty();}else{p->seen=ns();p->ip=ip;p->port=port;p->sent=0;}return;}
   if(!p)return;p->seen=ns();p->ip=ip;p->port=port;
@@ -106,20 +130,25 @@ static void clientPacket(int t,In&in,uint32_t ip,uint16_t port){if(ip!=hip||port
     if(run&&local)return;if(!r){L=N;if(run)endmatch();if(colorSeq>colorAck)L.s[L.mine].color=colorWant;}else if(id!=lastMatch){L=N;begin(id);}return;}
   if(t==TURNS&&run){if(in.u32()!=matchId)return;uint32_t ack=in.u32(),first=in.u32();int n=(int)in.u8();heard=ns();while(orderAcked<ack&&!mineOut.empty()){mineOut.erase(mineOut.begin());orderAcked++;}bool got=false;
     for(int i=0;i<n;i++){int k=(int)in.u8();std::vector<Order> v((size_t)k);for(auto&o:v){o.slot=(uint8_t)in.u8();in.raw(o.d,28);}if(in.bad)break;if(first+i==turns.size()){turns.push_back(v);got=true;}}if(got)statusOut();}}
-static void broadcast(const Out&o){for(auto&p:g_peers)send(inet_addr(p.c_str()),PORT,o);send(0xffffffffu,PORT,o);}
+// Reach everybody around: known addresses, every network's broadcast address, and, as some routers and firewalls drop broadcasts,
+// each address of our networks one by one (a few per frame).
+static void broadcast(const Out&o){for(auto&p:g_peers)send(inet_addr(p.c_str()),PORT,o);send(0xffffffffu,PORT,o);for(auto&f:ifaces())if(ntohl(f.mask)<0xfffffffcu)send(f.ip|~f.mask,PORT,o);for(uint32_t ip:nearby())send(ip,PORT,o);}
+static void sweep(const Out&o){static std::vector<uint32_t> l;static size_t at=0;static uint64_t next=0;if(at>=l.size()){if(ns()<next)return;next=ns()+2500*MS;l.clear();at=0;for(auto&f:ifaces()){uint32_t ip=ntohl(f.ip),m=ntohl(f.mask);if(m>=0xfffffffcu)continue;if(m<0xfffffc00u)m=0xffffff00u;for(uint32_t a=(ip&m)+1;a<(ip|~m);a++)if(a!=ip)l.push_back(htonl(a));}}
+  for(int k=0;k<12&&at<l.size();k++)send(l[at++],PORT,o);}
 void poll(){if(!open_)return;uint64_t now=ns();
-  for(int k=0;k<400;k++){uint8_t b[2048];sockaddr_in a;socklen_t n=sizeof a;int r=(int)recvfrom(sock,(char*)b,sizeof b,0,(sockaddr*)&a,&n);if(r<0)break;In in{b,(size_t)r};if(in.u32()!=MAGIC)continue;int t=(int)in.u8();uint32_t ip=a.sin_addr.s_addr;uint16_t port=ntohs(a.sin_port);
+  for(int k=0;k<400;k++){uint8_t b[2048];sockaddr_in a;socklen_t n=sizeof a;int r=(int)recvfrom(sock,(char*)b,sizeof b,0,(sockaddr*)&a,&n);if(r<0)break;In in{b,(size_t)r};uint32_t mg=in.u32();if(mg!=MAGIC){if((mg&0xffffff)==(MAGIC&0xffffff))otherAt=now;continue;}int t=(int)in.u8();uint32_t ip=a.sin_addr.s_addr;uint16_t port=ntohs(a.sin_port);{bool own=false;for(auto&f:ifaces())own|=f.ip==ip;if(!own)near_[ip]=now;}
     if(R==HOST)hostPacket(t,in,ip,port);else if(R==CLIENT)clientPacket(t,in,ip,port);else if(t==HERE&&!run){Found f;f.players=(int)in.u8();f.room=(int)in.u8();f.map=(int)in.u8();f.playing=in.u8()!=0;char nm[20];in.str(nm,20);if(in.bad)continue;f.name=nm;f.ip=ip;f.port=port;f.seen=now;bool old=false;for(auto&x:F)if(x.ip==ip&&x.port==port){x=f;old=true;}if(!old)F.push_back(f);}
     if(!open_)return;}
   now=ns();
-  if(R==NONE){if(run)return;F.erase(std::remove_if(F.begin(),F.end(),[&](const Found&f){return now-f.seen>3500*MS;}),F.end());if(now-sentAt>700*MS){sentAt=now;broadcast(Out(WHO));}return;}
+  if(R==NONE){if(run)return;F.erase(std::remove_if(F.begin(),F.end(),[&](const Found&f){return now-f.seen>3500*MS;}),F.end());if(now-sentAt>700*MS){sentAt=now;broadcast(Out(WHO));}sweep(Out(WHO));return;}
   if(R==CLIENT){
-    if(!in_){if(now-joinAt>6000*MS){lost("The host does not answer");return;}if(now-sentAt>300*MS){sentAt=now;Out o(JOIN);o.u32(me);o.str(myname(),20);o.u8(me>>8&7);send(hip,hport,o);}return;}
+    if(!in_){if(now-joinAt>6000*MS){lost("No answer from that game. It may be blocked by a firewall");return;}if(now-sentAt>300*MS){sentAt=now;Out o(JOIN);o.u32(me);o.str(myname(),20);o.u8(me>>8&7);send(hip,hport,o);}return;}
     if(now-heard>12000*MS){lost("Connection to the host lost");return;}
     if(run){if(now-sentAt>(local?70:400)*MS)statusOut();}
     else if(now-sentAt>(colorSeq>colorAck?150:800)*MS){sentAt=now;if(colorSeq>colorAck){Out o(COLOR);o.u32(me);o.u32(colorSeq);o.u8(colorWant);send(hip,hport,o);}else{Out o(JOIN);o.u32(me);o.str(myname(),20);o.u8(0);send(hip,hport,o);}}
     return;}
-  // host
+  // host: tell everybody around, so that they can answer even when our firewall lets nobody in uninvited
+  if(!run){static uint64_t told=0;if(now-told>1200*MS){told=now;broadcast(here());}sweep(here());}
   for(size_t i=0;i<peers.size();){uint64_t lim=run&&peers[i].in&&!peers[i].loaded?45000*MS:12000*MS;if(now>peers[i].seen&&now-peers[i].seen>lim){drop(i,"is not answering");continue;}i++;}
   if(run&&!solo){bool all=live||!local;for(auto&p:peers)if(p.in&&!p.loaded)all=false;if(!clock_&&(all||now-startAt>45000*MS)){clock_=true;nextTurn=now;}
     if(clock_){if(now>nextTurn+1500*MS)nextTurn=now;while(now>=nextTurn){size_t slow=live?exec_:turns.size();for(auto&p:peers)if(p.in&&p.loaded)slow=std::min<size_t>(slow,p.exec);if(slow+AHEAD<turns.size()){nextTurn=now;break;}size_t k=std::min(pending.size(),MAXORDERS);turns.emplace_back(pending.begin(),pending.begin()+(long)k);pending.erase(pending.begin(),pending.begin()+(long)k);nextTurn+=TURN;for(auto&p:peers)if(p.in&&p.want+1==turns.size())turnsOut(p);}}}
