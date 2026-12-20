@@ -62,6 +62,7 @@ Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged
   map, see what the others see and win together; whoever loses the headquarters stays in the battle until the whole team is beaten.
 * The building pads of a base belong to whoever holds its flag, so a conquered base can be built on.
 * The list in the pause menu shows unit numbers only for yourself and your team mates.
+* Starting places: the lobby's map shows all eight. The host drags flags to move or swap players, everybody else taps a free square.
 * One hero at a time; a second one once your flags allow 20 units.
 * The last headquarters standing wins, on every map (some originals can also be won by holding control points).
 * Whoever leaves is replaced by the computer. The host's device passes everybody's orders on: if the host only leaves the

@@ -153,7 +153,7 @@ extern "C" void g_9b100(CPU*);OVERRIDE(9b100){if(g_new.on&&match::others())A0=0;
 // ---------------------------------------------------------------- starting
 static uint32_t seenMission=0;
 void newmode_launch(CPU*c){std::string dir=std::string(APPDIR)+"/data/missions/";char nm[8];snprintf(nm,8,"MP_%02d",g_new.map);std::string d=dir+nm+"/";vfs_mem_clear(dir);
-  bool ok=false;GenMap&gm=lobby_map(g_new.map,g_new.seed,g_new.n,ok);if(!ok){logf_("map generator failed");match::leave();return;}
+  bool ok=false;int own[8]={0};for(int i=0;i<g_new.n;i++)own[g_new.s[i].place&7]=i+1;GenMap&gm=lobby_map(g_new.map,g_new.seed,own,ok);if(!ok){logf_("map generator failed");match::leave();return;}
   vfs_mem(d+"gameplaymap.bin",gm.gameplay);vfs_mem(d+"pathfmap.bin",gm.path);vfs_mem(d+"terrain1.scr",gm.scr1);vfs_mem(d+"terrain2.scr",gm.scr2);vfs_mem(d+"minimap/0.pvr",gm.mini0);vfs_mem(d+"minimap/1.pvr",gm.mini1);if(!gm.tex1.empty())vfs_mem(d+"terrain/0.pvr",gm.tex1);
 #ifdef ROBO_TEST
   if(getenv("ROBO_ALLAI"))for(auto&x:g_new.s)if(x.kind)x.kind=2;
