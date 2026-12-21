@@ -194,3 +194,7 @@ void ui_draw(int w,int h){static std::string last,lastT;static int lw=0,lh=0;if(
   last.clear();if(!patches.empty())patches.clear();if(!g_new.on)return;if(!board.empty()){lastT.clear();drawBoard(w,h);return;}std::string t=match::waiting();if(t.empty()&&now_ns()-toastAt<4500000000ull)t=toast;if(t.empty()){lastT.clear();return;}
   bool redo=t!=lastT||lw!=w||lh!=h;lw=w;lh=h;float u=w>h?std::min(w/480.f,h/320.f):std::min(w/320.f,h/480.f);static float tw;if(redo){lastT=t;S=u;tw=std::min(w/u-20,width(t,.6f)+28);cw=(int)(tw*u);ch=(int)(28*u);W=tw;H=28;cv.assign((size_t)cw*ch*4,0);box({0,0,W,H},0x181410,.8f);text(t,W/2,H/2,std::min(.6f,(tw-16)/std::max(1.f,width(t,1))),1);}
   float x0=(w-cw)/2.f/w,y0=(w>h?.2f:.36f);gl_overlay(cv.data(),cw,ch,redo,x0,y0,x0+(float)cw/w,y0+(float)ch/h);}
+// a key's letter for a button corner: a dark round-cornered square with the letter in the game's font. px: size in pixels
+std::vector<uint8_t> key_badge(const std::string&s,int px){auto keepCv=cv;int kw=cw,kh=ch;float kS=S,kW=W,kH=H;cw=ch=px;S=px/20.f;W=H=20;cv.assign((size_t)px*px*4,0);
+  box({1,2,18,17},0x000000,.55f);box({2,1,16,17},0x1a1612,.9f);box({2,1,16,1.2f},0x8a7a5a,.9f);text(s,10,10.4f,.7f,1,0x70e0ff);
+  std::vector<uint8_t> out=cv;cv=keepCv;cw=kw;ch=kh;S=kS;W=kW;H=kH;return out;}

@@ -27,8 +27,8 @@ PC controls in a mission:
 | F9 | let the mouse leave the window / keep it inside |
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
 | Z, X, C | nothing chosen: Action (attack) flag, Defend flag, then click where; clear flags |
-| Z, X, C, V, B, N | a building chosen: make the first, second ... unit or hero, from left to right, lowest row first. An empty pad: show that building, press again to build it. A hero chosen: use its abilities |
-| 1, 2 | choose the first / second hero |
+| Z, X, C, V, B, N | a building chosen: order the first, second ... unit or hero at once (each button shows its letter). An empty pad: show that building, press again to build it. A hero chosen: use its abilities |
+| 1, 2 | choose your first / second hero, in the order they were made |
 | H | go to the headquarters and choose it |
 | Esc | press the X at the right edge while there is one, otherwise the pause menu, and back |
 

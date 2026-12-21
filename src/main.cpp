@@ -1,3 +1,5 @@
+#include <array>
+#include <map>
 // SDL2 front end (Windows, Linux, Android)
 #include "rt.h"
 #include "lobby.h"
@@ -124,13 +126,15 @@ static void drawPointer(int w,int h){if(!cursorOn)return;if(g_verbose){static in
     if(hardware){SDL_SetCursor(sys[cursorKind]);SDL_ShowCursor(SDL_ENABLE);set=cursorKind;if(g_verbose)logf_("system pointer %d, %dx%d",set,p.w,p.h);return;}}
   float x,y;mousepos(x,y);float X=floorf(x-p.hx+.5f),Y=floorf(y-p.hy+.5f);gl_overlay(p.px.data(),p.w,p.h,last!=cursorKind,X/w,Y/h,(X+p.w)/w,(Y+p.h)/h,1);last=cursorKind;}
 static void present(bool fresh);
+void key_labels(CPU*,std::vector<std::pair<std::string,std::array<float,4>>>&);std::vector<uint8_t> key_badge(const std::string&,int);
+static std::vector<std::pair<std::string,std::array<float,4>>> labels;
 // ---- PC: left button drags a box around robots (a click still taps), the right button sends them, or the chosen hero
 bool field_free(CPU*,float,float);bool hero_chosen();void choose_box(CPU*,float,float,float,float);void choose_none();bool send_chosen(CPU*,float,float);void chosen_marks(CPU*,std::vector<float>&);
 static bool boxDown=false,boxing=false;static float boxA[2],boxB[2],tapAt[2];static uint64_t tapUp=0;static std::vector<float> marks;
 static bool onField(CPU*c,float x,float y){int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);return field_free(c,bx,by);}
 static void toGame(float x,float y,float&gx,float&gy){int w,h;winsize(&w,&h);float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);gx=(x-x0)/u;gy=(y-y0)/u;}
 static void tap(CPU*c,float x,float y){tp(c,0,x,y);tapAt[0]=x;tapAt[1]=y;tapUp=now_ns()+50000000ull;}
-bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_marks(c,marks);SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
+bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_marks(c,marks);if(PC)key_labels(c,labels);SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
     case SDL_QUIT:quit=true;break;
     case SDL_MOUSEWHEEL:if(PC){float mx,my;mousepos(mx,my);wheel(c,(float)(e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-e.wheel.y:e.wheel.y),mx,my);}break;
     case SDL_WINDOWEVENT:if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)release();break;
@@ -169,7 +173,17 @@ static void drawChosen(int w,int h){if(marks.empty()&&!boxing)return;static std:
     for(size_t i=0;i+1<marks.size()-1;i+=2){float X=x0+marks[i]*u,Y=y0+marks[i+1]*u-12.f/z*u;float L=X-hw,R=X+hw,T=Y-hh,B=Y+hh;
       line(L,T,L+len,T+t);line(L,T,L+t,T+len);line(R-len,T,R,T+t);line(R-t,T,R,T+len);line(L,B-t,L+len,B);line(L,B-len,L+t,B);line(R-len,B-t,R,B);line(R-t,B-len,R,B);}}
   if(boxing){float a=std::min(boxA[0],boxB[0]),b=std::max(boxA[0],boxB[0]),cc=std::min(boxA[1],boxB[1]),d=std::max(boxA[1],boxB[1]);line(a,cc,b,cc+t);line(a,d-t,b,d);line(a,cc,a+t,d);line(b-t,cc,b,d);}}
-static void present(bool fresh){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);ui_draw(w,h);if(fresh)hover_frame();if(PC)drawChosen(w,h);if(PC)drawPointer(w,h);
+// the key for each button, in a corner of it
+static void drawKeys(int w,int h){if(labels.empty())return;static std::map<std::string,int> slot;static std::map<std::string,int> made;
+  // game picture -> window: gl_map goes the other way, so take it at three points and turn the straight-line map round
+  float cx=w/2.f,cy=h/2.f,a0,b0,a1,b1,a2,b2;gl_map(w,h,ori,cx,cy,a0,b0);gl_map(w,h,ori,cx+50,cy,a1,b1);gl_map(w,h,ori,cx,cy+50,a2,b2);float m00=(a1-a0)/50,m10=(b1-b0)/50,m01=(a2-a0)/50,m11=(b2-b0)/50,det=m00*m11-m01*m10;if(fabsf(det)<1e-6f)return;
+  auto win=[&](float X,float Y,float&x,float&y){float dx=X-a0,dy=Y-b0;x=cx+(m11*dx-m01*dy)/det;y=cy+(-m10*dx+m00*dy)/det;};
+  float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);int px=std::max(18,(int)lrintf(15*u));
+  for(auto&l:labels){float X[4],Y[4];win(l.second[0],l.second[1],X[0],Y[0]);win(l.second[2],l.second[1],X[1],Y[1]);win(l.second[0],l.second[3],X[2],Y[2]);win(l.second[2],l.second[3],X[3],Y[3]);
+    float R=std::max(std::max(X[0],X[1]),std::max(X[2],X[3])),T=std::min(std::min(Y[0],Y[1]),std::min(Y[2],Y[3]));if(!slot.count(l.first)){int n=(int)slot.size();slot[l.first]=4+n;}
+    int k=slot[l.first];if(k>15)continue;bool fresh=made[l.first]!=px;std::vector<uint8_t> b;if(fresh){b=key_badge(l.first,px);made[l.first]=px;}static std::map<std::string,std::vector<uint8_t>> keep;if(fresh)keep[l.first]=b;
+    float bx=R-px*.9f,by=T-px*.1f;gl_overlay(keep[l.first].data(),px,px,fresh,bx/w,by/h,(bx+px)/w,(by+px)/h,k);}}
+static void present(bool fresh){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);ui_draw(w,h);if(fresh)hover_frame();if(PC)drawChosen(w,h);if(PC)drawKeys(w,h);if(PC)drawPointer(w,h);
   if(!shot.empty()){gl_dump(shot.c_str(),w,h);logf_("shot %s",shot.c_str());shot.clear();}SDL_GL_SwapWindow(W);
 #ifdef ROBO_TEST
   if(getenv("ROBO_VSYNC")){uint64_t p=(uint64_t)(1e9/hz()),e=(now_ns()/p+1)*p;while(now_ns()<e){}}
