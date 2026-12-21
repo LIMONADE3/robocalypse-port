@@ -21,7 +21,7 @@ PC controls in a mission:
 | W A S D or arrow keys | move the camera |
 | drag with the middle mouse button | move the camera |
 | drag a box with the left mouse button | choose your fighting robots inside it (builders and heroes are left out); chosen robots get a green ring on the ground |
-| click one of your robots | choose just that one; a click anywhere else works as before |
+| click one of your robots | choose just that one; its card with its health shows at the top right. A click anywhere else works as before |
 | right click | send the chosen robots there (they attack enemies they meet). With only a hero chosen, move the hero |
 | (sent robots) | they stay where they were sent until you put down an Action or Defend flag, then they go back to their squad. Medics only walk there and then go back to healing; sent at an enemy, they go back to healing at once |
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |

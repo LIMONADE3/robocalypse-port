@@ -134,7 +134,7 @@ static bool boxDown=false,boxing=false;static float boxA[2],boxB[2],tapAt[2];sta
 static bool onField(CPU*c,float x,float y){int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);return field_free(c,bx,by);}
 static void toGame(float x,float y,float&gx,float&gy){int w,h;winsize(&w,&h);float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);gx=(x-x0)/u;gy=(y-y0)/u;}
 static void tap(CPU*c,float x,float y){tp(c,0,x,y);tapAt[0]=x;tapAt[1]=y;tapUp=now_ns()+50000000ull;}
-bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_marks(c,marks);if(PC){static std::vector<std::pair<std::string,std::array<float,4>>> now_;static uint64_t seen=0;key_labels(c,now_);if(!now_.empty()){labels=now_;seen=now_ns();}else if(now_ns()-seen>250000000ull)labels.clear();}SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
+bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_marks(c,marks);if(PC)key_labels(c,labels);SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
     case SDL_QUIT:quit=true;break;
     case SDL_MOUSEWHEEL:if(PC){float mx,my;mousepos(mx,my);wheel(c,(float)(e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-e.wheel.y:e.wheel.y),mx,my);}break;
     case SDL_WINDOWEVENT:if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)release();break;
@@ -143,7 +143,7 @@ bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>
       if(PC&&e.button.button==3&&!down&&!boxDown&&!tapUp){float x,y,gx,gy;evpos(e.button.x,e.button.y,x,y);toGame(x,y,gx,gy);if(!send_chosen(c,gx,gy)&&hero_chosen()&&onField(c,x,y))tap(c,x,y);}break;
     case SDL_MOUSEMOTION:if(mid){float x,y,u=units(x,y);cam_move(c,-e.motion.xrel/u,-e.motion.yrel/u);}movedAt=now_ns();if(down&&!boxDown){float x,y;evpos(e.motion.x,e.motion.y,x,y);tp(c,1,x,y);}if(boxDown){evpos(e.motion.x,e.motion.y,boxB[0],boxB[1]);if(!boxing&&fabsf(boxB[0]-boxA[0])+fabsf(boxB[1]-boxA[1])>8){boxing=true;if(down){down=false;tp(c,4,boxA[0],boxA[1]);}}}break;
     case SDL_MOUSEBUTTONUP:if(e.button.button==2)mid=false;if(e.button.button==1&&down&&!boxDown){down=false;float x,y;evpos(e.button.x,e.button.y,x,y);tp(c,3,x,y);}
-      if(e.button.button==1&&boxDown){boxDown=false;evpos(e.button.x,e.button.y,boxB[0],boxB[1]);if(boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}else if(down){down=false;float gx,gy;toGame(boxA[0],boxA[1],gx,gy);if(choose_at(c,gx,gy))tp(c,4,boxA[0],boxA[1]);else{choose_none();tp(c,3,boxA[0],boxA[1]);}}boxing=false;}break;
+      if(e.button.button==1&&boxDown){boxDown=false;evpos(e.button.x,e.button.y,boxB[0],boxB[1]);if(boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}else if(down){down=false;float gx,gy;toGame(boxA[0],boxA[1],gx,gy);bool one=choose_at(c,gx,gy);if(!one)choose_none();if(one&&hero_chosen())tp(c,4,boxA[0],boxA[1]);else tp(c,3,boxA[0],boxA[1]);}boxing=false;}break;
     case SDL_KEYDOWN:if(PC&&!e.key.repeat&&(e.key.keysym.sym==SDLK_F11||(e.key.keysym.sym==SDLK_RETURN&&(e.key.keysym.mod&KMOD_ALT)))){bool fs=(SDL_GetWindowFlags(W)&SDL_WINDOW_FULLSCREEN)!=0;SDL_SetWindowFullscreen(W,fs?0:SDL_WINDOW_FULLSCREEN_DESKTOP);}if(PC&&!e.key.repeat&&e.key.keysym.sym==SDLK_F9){lockMouse=!lockMouse;ui_toast(lockMouse?"Mouse stays in the window (F9)":"Mouse can leave the window (F9)");}if(PC&&!e.key.repeat&&!(e.key.keysym.mod&(KMOD_CTRL|KMOD_ALT|KMOD_GUI)))key(c,e.key.keysym.sym,true);if(e.key.keysym.sym==SDLK_F10&&!e.key.repeat){int w,h;SDL_GetWindowSize(W,&w,&h);SDL_SetWindowSize(W,h,w);}break;
 #if defined(__ANDROID__)||defined(IOS)
     case SDL_APP_WILLENTERBACKGROUND:g_active=false;break;case SDL_APP_DIDENTERFOREGROUND:g_active=true;break;
@@ -169,8 +169,10 @@ void plat_present(){present(true);}
 // the box being dragged, and corners around every chosen robot
 static void drawChosen(int w,int h){if(marks.empty()&&!boxing)return;static std::vector<uint8_t> px(4,0);px={90,255,90,230};static bool up2=false;float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);
   float t=std::max(1.f,(float)w/1200);auto line=[&](float a,float b,float c2,float d){gl_overlay(px.data(),1,1,!up2,a/w,b/h,c2/w,d/h,3);up2=true;};
-  static std::vector<uint8_t> ring;const int RW=64,RH=32;if(ring.empty()){ring.assign(RW*RH*4,0);for(int y=0;y<RH;y++)for(int x=0;x<RW;x++){float dx=(x+.5f-RW/2.f)/(RW/2.f),dy=(y+.5f-RH/2.f)/(RH/2.f),d=sqrtf(dx*dx+dy*dy);float e=fabsf(d-.86f)*RW/2.f;   // a ring on the ground, like the hero's
-      float a=e<1.2f?1.f:e<2.2f?2.2f-e:0.f;uint8_t*q=&ring[(size_t)(y*RW+x)*4];q[0]=90;q[1]=255;q[2]=90;q[3]=(uint8_t)(a*235);if(d<.86f&&q[3]<40)q[3]=40;}}
+  // the ring is drawn as pixel art, 32 x 16 game pixels, each blown up 4 times, with a dark rim like the game's own marks
+  static std::vector<uint8_t> ring;const int PW=32,PH=16,K=4,RW=PW*K,RH=PH*K;if(ring.empty()){std::vector<uint8_t> p((size_t)PW*PH,0);for(int y=0;y<PH;y++)for(int x=0;x<PW;x++){float dx=(x+.5f-PW/2.f)/(PW/2.f),dy=(y+.5f-PH/2.f)/(PH/2.f),d=sqrtf(dx*dx+dy*dy);
+      if(d<=1.f&&d>.80f)p[(size_t)(y*PW+x)]=1;}for(int y=0;y<PH;y++)for(int x=0;x<PW;x++)if(!p[(size_t)(y*PW+x)])for(int k=0;k<4;k++){int X=x+(k==0)-(k==1),Y=y+(k==2)-(k==3);if(X>=0&&Y>=0&&X<PW&&Y<PH&&p[(size_t)(Y*PW+X)]==1){p[(size_t)(y*PW+x)]=2;break;}}
+    ring.assign((size_t)RW*RH*4,0);for(int y=0;y<RH;y++)for(int x=0;x<RW;x++){int v=p[(size_t)((y/K)*PW+x/K)];uint8_t*q=&ring[(size_t)(y*RW+x)*4];if(v==1){q[0]=110;q[1]=255;q[2]=70;q[3]=255;}else if(v==2){q[0]=10;q[1]=50;q[2]=10;q[3]=150;}}}
   static bool upr=false;if(marks.size()>=3){float z=marks.back(),hw=16.f/z*u,hh=8.f/z*u;for(size_t i=0;i+1<marks.size()-1;i+=2){float X=x0+marks[i]*u,Y=y0+marks[i+1]*u+3.f/z*u;gl_overlay(ring.data(),RW,RH,!upr,(X-hw)/w,(Y-hh)/h,(X+hw)/w,(Y+hh)/h,2);upr=true;}}
   if(boxing){float a=std::min(boxA[0],boxB[0]),b=std::max(boxA[0],boxB[0]),cc=std::min(boxA[1],boxB[1]),d=std::max(boxA[1],boxB[1]);line(a,cc,b,cc+t);line(a,d-t,b,d);line(a,cc,a+t,d);line(b-t,cc,b,d);}}
 // the key for each button, in a corner of it

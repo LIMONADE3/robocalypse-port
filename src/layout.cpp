@@ -278,7 +278,12 @@ void keys_poll(CPU*c){if(!pendingBuild.empty()){std::string w=pendingBuild;pendi
   else{const Hot*h=button(p.name);if(!h)return;p.x=(h->x0+h->x1)/2;p.y=(h->y0+h->y1)/2;}p.stage=1;p.at=t;touch_event(c,0,p.x,p.y);}
 // what the open menu offers, from left to right, the lowest row first. win: the menu
 static std::vector<const Hot*> offers(std::string&win){std::vector<const Hot*> v;for(auto&h:hot){Win*w=winof(R32(h.b+0x30));uint32_t n=R32(h.b+0x28);if(!w||!n||!(buildMenu(w->name)||w->name=="HeroSelectedState"))continue;const char*s=gs(n);if(!strcmp(s,"Build")||!strcmp(s,"Cancel")||!strcmp(s,"FormSquad"))continue;win=w->name;v.push_back(&h);}
-  bool l=landscape_;std::sort(v.begin(),v.end(),[l](const Hot*a,const Hot*b){float ay=l?-a->x0:a->y0,by=l?-b->x0:b->y0,ax=l?a->y0:a->x0,bx=l?b->y0:b->x0;if(fabsf(ay-by)>12)return ay>by;return ax<bx;});return v;}
+  // the same button can be listed twice, and rows must be told apart first: lowest row first, then left to right, always the same way
+  {std::vector<const Hot*> u;std::set<uint32_t> seen;for(auto*h:v)if(seen.insert(h->b).second)u.push_back(h);v=u;}
+  bool l=landscape_;auto Y=[l](const Hot*a){return l?-a->x0:a->y0;};auto X=[l](const Hot*a){return l?a->y0:a->x0;};
+  std::stable_sort(v.begin(),v.end(),[&](const Hot*a,const Hot*b){return Y(a)>Y(b);});std::vector<int> row(v.size(),0);for(size_t i=1;i<v.size();i++)row[i]=row[i-1]+(Y(v[i-1])-Y(v[i])>12?1:0);
+  std::vector<size_t> ix(v.size());for(size_t i=0;i<ix.size();i++)ix[i]=i;std::stable_sort(ix.begin(),ix.end(),[&](size_t a,size_t b){if(row[a]!=row[b])return row[a]<row[b];return X(v[a])<X(v[b]);});
+  std::vector<const Hot*> o;for(size_t i:ix)o.push_back(v[i]);return o;}
 // Z X C V B N: the first to sixth of them. false = no such menu is open
 // The key goes straight to the menu's own button code, the same call a finger's release makes, so nothing waits for animations
 // and quick presses can't trip over each other. Units are ordered at once; a building is shown first and made on the second press.
