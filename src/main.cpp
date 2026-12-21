@@ -129,21 +129,21 @@ static void present(bool fresh);
 void key_labels(CPU*,std::vector<std::pair<std::string,std::array<float,4>>>&);std::vector<uint8_t> key_badge(const std::string&,int);
 static std::vector<std::pair<std::string,std::array<float,4>>> labels;
 // ---- PC: left button drags a box around robots (a click still taps), the right button sends them, or the chosen hero
-bool field_free(CPU*,float,float);bool hero_chosen();void choose_box(CPU*,float,float,float,float);void choose_none();bool send_chosen(CPU*,float,float);void chosen_marks(CPU*,std::vector<float>&);
+bool field_free(CPU*,float,float);bool choose_at(CPU*,float,float);bool hero_chosen();void choose_box(CPU*,float,float,float,float);void choose_none();bool send_chosen(CPU*,float,float);void chosen_marks(CPU*,std::vector<float>&);
 static bool boxDown=false,boxing=false;static float boxA[2],boxB[2],tapAt[2];static uint64_t tapUp=0;static std::vector<float> marks;
 static bool onField(CPU*c,float x,float y){int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);return field_free(c,bx,by);}
 static void toGame(float x,float y,float&gx,float&gy){int w,h;winsize(&w,&h);float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);gx=(x-x0)/u;gy=(y-y0)/u;}
 static void tap(CPU*c,float x,float y){tp(c,0,x,y);tapAt[0]=x;tapAt[1]=y;tapUp=now_ns()+50000000ull;}
-bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_marks(c,marks);if(PC)key_labels(c,labels);SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
+bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_marks(c,marks);if(PC){static std::vector<std::pair<std::string,std::array<float,4>>> now_;static uint64_t seen=0;key_labels(c,now_);if(!now_.empty()){labels=now_;seen=now_ns();}else if(now_ns()-seen>250000000ull)labels.clear();}SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
     case SDL_QUIT:quit=true;break;
     case SDL_MOUSEWHEEL:if(PC){float mx,my;mousepos(mx,my);wheel(c,(float)(e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-e.wheel.y:e.wheel.y),mx,my);}break;
     case SDL_WINDOWEVENT:if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)release();break;
     case SDL_KEYUP:if(PC)key(c,e.key.keysym.sym,false);break;
-    case SDL_MOUSEBUTTONDOWN:if(PC&&e.button.button==2)mid=true;if(e.button.button==1&&!down&&!boxDown){float x,y;evpos(e.button.x,e.button.y,x,y);if(PC&&!tapUp&&onField(c,x,y)){boxDown=true;boxing=false;boxA[0]=boxB[0]=x;boxA[1]=boxB[1]=y;}else{down=true;tp(c,0,x,y);}}
+    case SDL_MOUSEBUTTONDOWN:if(PC&&e.button.button==2)mid=true;if(e.button.button==1&&!down&&!boxDown){float x,y;evpos(e.button.x,e.button.y,x,y);if(PC&&!tapUp&&onField(c,x,y)){boxDown=true;boxing=false;boxA[0]=boxB[0]=x;boxA[1]=boxB[1]=y;}down=true;tp(c,0,x,y);}
       if(PC&&e.button.button==3&&!down&&!boxDown&&!tapUp){float x,y,gx,gy;evpos(e.button.x,e.button.y,x,y);toGame(x,y,gx,gy);if(!send_chosen(c,gx,gy)&&hero_chosen()&&onField(c,x,y))tap(c,x,y);}break;
-    case SDL_MOUSEMOTION:if(mid){float x,y,u=units(x,y);cam_move(c,-e.motion.xrel/u,-e.motion.yrel/u);}movedAt=now_ns();if(down){float x,y;evpos(e.motion.x,e.motion.y,x,y);tp(c,1,x,y);}if(boxDown){evpos(e.motion.x,e.motion.y,boxB[0],boxB[1]);if(fabsf(boxB[0]-boxA[0])+fabsf(boxB[1]-boxA[1])>8)boxing=true;}break;
-    case SDL_MOUSEBUTTONUP:if(e.button.button==2)mid=false;if(e.button.button==1&&down){down=false;float x,y;evpos(e.button.x,e.button.y,x,y);tp(c,3,x,y);}
-      if(e.button.button==1&&boxDown){boxDown=false;evpos(e.button.x,e.button.y,boxB[0],boxB[1]);if(boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}else{choose_none();tap(c,boxA[0],boxA[1]);}boxing=false;}break;
+    case SDL_MOUSEMOTION:if(mid){float x,y,u=units(x,y);cam_move(c,-e.motion.xrel/u,-e.motion.yrel/u);}movedAt=now_ns();if(down&&!boxDown){float x,y;evpos(e.motion.x,e.motion.y,x,y);tp(c,1,x,y);}if(boxDown){evpos(e.motion.x,e.motion.y,boxB[0],boxB[1]);if(!boxing&&fabsf(boxB[0]-boxA[0])+fabsf(boxB[1]-boxA[1])>8){boxing=true;if(down){down=false;tp(c,4,boxA[0],boxA[1]);}}}break;
+    case SDL_MOUSEBUTTONUP:if(e.button.button==2)mid=false;if(e.button.button==1&&down&&!boxDown){down=false;float x,y;evpos(e.button.x,e.button.y,x,y);tp(c,3,x,y);}
+      if(e.button.button==1&&boxDown){boxDown=false;evpos(e.button.x,e.button.y,boxB[0],boxB[1]);if(boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}else if(down){down=false;float gx,gy;toGame(boxA[0],boxA[1],gx,gy);if(choose_at(c,gx,gy))tp(c,4,boxA[0],boxA[1]);else{choose_none();tp(c,3,boxA[0],boxA[1]);}}boxing=false;}break;
     case SDL_KEYDOWN:if(PC&&!e.key.repeat&&(e.key.keysym.sym==SDLK_F11||(e.key.keysym.sym==SDLK_RETURN&&(e.key.keysym.mod&KMOD_ALT)))){bool fs=(SDL_GetWindowFlags(W)&SDL_WINDOW_FULLSCREEN)!=0;SDL_SetWindowFullscreen(W,fs?0:SDL_WINDOW_FULLSCREEN_DESKTOP);}if(PC&&!e.key.repeat&&e.key.keysym.sym==SDLK_F9){lockMouse=!lockMouse;ui_toast(lockMouse?"Mouse stays in the window (F9)":"Mouse can leave the window (F9)");}if(PC&&!e.key.repeat&&!(e.key.keysym.mod&(KMOD_CTRL|KMOD_ALT|KMOD_GUI)))key(c,e.key.keysym.sym,true);if(e.key.keysym.sym==SDLK_F10&&!e.key.repeat){int w,h;SDL_GetWindowSize(W,&w,&h);SDL_SetWindowSize(W,h,w);}break;
 #if defined(__ANDROID__)||defined(IOS)
     case SDL_APP_WILLENTERBACKGROUND:g_active=false;break;case SDL_APP_DIDENTERFOREGROUND:g_active=true;break;
@@ -169,9 +169,9 @@ void plat_present(){present(true);}
 // the box being dragged, and corners around every chosen robot
 static void drawChosen(int w,int h){if(marks.empty()&&!boxing)return;static std::vector<uint8_t> px(4,0);px={90,255,90,230};static bool up2=false;float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);
   float t=std::max(1.f,(float)w/1200);auto line=[&](float a,float b,float c2,float d){gl_overlay(px.data(),1,1,!up2,a/w,b/h,c2/w,d/h,3);up2=true;};
-  if(marks.size()>=3){float z=marks.back(),hw=22.f/z*u,hh=26.f/z*u,len=std::max(5.f,hw*.45f);   // a robot is drawn about 44 x 52 pixels, standing on its spot
-    for(size_t i=0;i+1<marks.size()-1;i+=2){float X=x0+marks[i]*u,Y=y0+marks[i+1]*u-12.f/z*u;float L=X-hw,R=X+hw,T=Y-hh,B=Y+hh;
-      line(L,T,L+len,T+t);line(L,T,L+t,T+len);line(R-len,T,R,T+t);line(R-t,T,R,T+len);line(L,B-t,L+len,B);line(L,B-len,L+t,B);line(R-len,B-t,R,B);line(R-t,B-len,R,B);}}
+  static std::vector<uint8_t> ring;const int RW=64,RH=32;if(ring.empty()){ring.assign(RW*RH*4,0);for(int y=0;y<RH;y++)for(int x=0;x<RW;x++){float dx=(x+.5f-RW/2.f)/(RW/2.f),dy=(y+.5f-RH/2.f)/(RH/2.f),d=sqrtf(dx*dx+dy*dy);float e=fabsf(d-.86f)*RW/2.f;   // a ring on the ground, like the hero's
+      float a=e<1.2f?1.f:e<2.2f?2.2f-e:0.f;uint8_t*q=&ring[(size_t)(y*RW+x)*4];q[0]=90;q[1]=255;q[2]=90;q[3]=(uint8_t)(a*235);if(d<.86f&&q[3]<40)q[3]=40;}}
+  static bool upr=false;if(marks.size()>=3){float z=marks.back(),hw=16.f/z*u,hh=8.f/z*u;for(size_t i=0;i+1<marks.size()-1;i+=2){float X=x0+marks[i]*u,Y=y0+marks[i+1]*u+3.f/z*u;gl_overlay(ring.data(),RW,RH,!upr,(X-hw)/w,(Y-hh)/h,(X+hw)/w,(Y+hh)/h,2);upr=true;}}
   if(boxing){float a=std::min(boxA[0],boxB[0]),b=std::max(boxA[0],boxB[0]),cc=std::min(boxA[1],boxB[1]),d=std::max(boxA[1],boxB[1]);line(a,cc,b,cc+t);line(a,d-t,b,d);line(a,cc,a+t,d);line(b-t,cc,b,d);}}
 // the key for each button, in a corner of it
 static void drawKeys(int w,int h){if(labels.empty())return;static std::map<std::string,int> slot;static std::map<std::string,int> made;

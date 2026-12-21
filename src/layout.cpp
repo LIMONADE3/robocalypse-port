@@ -4,6 +4,7 @@
 #include "rt.h"
 #include "lobby.h"
 #include "cursor.h"
+#include "newmode.h"
 #include <algorithm>
 #include <set>
 // PC: the battlefield fills the whole window; the unit and map panels are shrunk and lie on top of it in the corners (units top right, map bottom left),
@@ -105,7 +106,7 @@ OVERRIDE(5823c){uint32_t v=A0+108;int w,h;lastField=now_ns();
   static uint64_t zt=0;uint64_t zn=now_ns();float zd=std::min(50e6f,(float)(zn-zt))/16.67e6f;zt=zn;
   if(g_zoom!=g_zoom_want){g_zoom+=(g_zoom_want-g_zoom)*(1-powf(.7f,zd));if(fabsf(g_zoom-g_zoom_want)<.004f)g_zoom=g_zoom_want;}
   // PC: let the camera go a little past the map's edges, so that things in the corners are easy to click and not stuck under a panel
-  static uint32_t lv=0;static int pad[4];bool land=landscape(c);{bool ours=lv==v;for(int i=0;i<4&&ours;i++)ours=S32(v+16+4*i)==pad[i];if(!ours)for(int i=0;i<4;i++)lim[i]=S32(v+16+4*i);lv=v;}
+  static uint32_t lv=0;static int pad[4];bool land=landscape(c);{bool ours=lv==v;for(int i=0;i<4&&ours;i++)ours=S32(v+16+4*i)==pad[i];if(!ours){for(int i=0;i<4;i++)lim[i]=S32(v+16+4*i);if(g_new.on&&g_new.cellsW>0){lim[2]=std::min(lim[2],lim[0]+g_new.cellsW*16);lim[3]=std::min(lim[3],lim[1]+g_new.cellsH*16);}}  /* the game rounds a map up to whole blocks of ground; past the made map it is only black */lv=v;}
   fieldSize(c,w,h,false);{int ps=g_pc?panelSize():0;float mx=g_pc?ps+16.f:0,my=g_pc?(land?64.f:ps+16.f):0;float m=std::min((lim[2]-lim[0])/(w-mx),(lim[3]-lim[1])/(h-my/2));if(g_zoom>1&&m>0&&g_zoom>m)g_zoom=std::max(1.f,m); // never past the edges of the map
     int qx=(int)ceilf(mx*g_zoom),qy=(int)ceilf(my*g_zoom);pad[0]=lim[0]-qx;pad[1]=lim[1]-qy;pad[2]=lim[2]+qx;pad[3]=lim[3]+qy;for(int i=0;i<4;i++)W32(v+16+4*i,pad[i]);}
   fieldSize(c,w,h);int r[8];for(int i=0;i<8;i++)r[i]=S32(v+4*i);
@@ -241,7 +242,7 @@ int hover(CPU*c,float bx,float by,float wx,float wy){if(hot.empty()&&!live())ret
   const bool enemy=own&&own!=me&&(u||b)&&call(c,0x49158,{me,own})==1;if(enemy&&(hero||(placing&&flagKind==CUR_ACTION)))return CUR_ENEMY;
   if(placing||(!u&&!b&&!p&&!d))return none;if(own==me)return p&&!u&&!b?CUR_BUILD:CUR_HAND;return CUR_LOOK;}
 // ---- PC: drag a box with the left button to choose robots, right click sends them (see newmode.cpp)
-uint32_t cmd_world();uint32_t unit_of(CPU*,uint32_t);uint32_t unit_job(uint32_t);bool units_can_command();void units_command(CPU*,uint32_t,const std::vector<uint32_t>&);
+uint32_t cmd_world();uint32_t unit_of(CPU*,uint32_t);uint32_t unit_job(uint32_t);bool units_can_command();void units_command(CPU*,uint32_t,const std::vector<uint32_t>&,bool);
 static std::vector<uint32_t> chosen;
 // the battlefield itself is under bx,by (no button, panel or message), and a box may start there
 bool field_free(CPU*c,float bx,float by){if(!g_pc||!live()||paused()||talking(c)||!units_can_command())return false;for(int i=1;i>=0;i--){Place r=place(i);bool in=bx>=r.x&&by>=r.y&&bx<r.x+r.w*r.s&&by<r.y+r.h*r.s;if(i==0&&in)in=landscape_?bx>=g_lw-r.cut:by<r.cut;if(in)return false;}
@@ -255,7 +256,13 @@ void choose_box(CPU*c,float ax,float ay,float bx,float by){chosen.clear();float 
   for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);if(j==0xf7db0||j==0xf7f3c)continue;float X=(float)(int)R32(u+0x58),Y=(float)(int)R32(u+0x5c);if(X<x0||X>x1||Y<y0||Y>y1)continue;call(c,0x4bf50,{t,u});chosen.push_back(R32(t));if(chosen.size()>=60)break;}}
 void choose_none(){chosen.clear();}
 bool send_chosen(CPU*c,float wx,float wy){std::vector<uint32_t> v;for(uint32_t h:chosen)if(unit_of(c,h))v.push_back(h);chosen=v;float cx,cy,W,H,z;if(v.empty()||!field_view(cx,cy,W,H,z))return false;int X=(int)lrintf(cx+(wx-W/2)*z),Y=(int)lrintf(cy+(wy-H/2)*z);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return true;
-  units_command(c,(uint32_t)(X>>4)<<16|(uint16_t)(Y>>4),v);return true;}
+  // an enemy there? Then it's an attack: the red mark instead of the green, and medics go back to healing
+  uint32_t me=call(c,0x41c54,{}),w=cmd_world();bool foe=false;for(uint32_t u=call(c,0x52e7c,{w+700});u&&!foe;u=call(c,0x52ee8,{w+700,u})){int dx=(int)R32(u+0x58)-X,dy=(int)R32(u+0x5c)-12-Y;if(dx*dx+dy*dy<18*18&&call(c,0x49158,{R32(u+780),me})==1)foe=true;}
+  units_command(c,(uint32_t)(X>>4)<<16|(uint16_t)(Y>>4),v,foe);static uint32_t at=0;if(!at)at=gmalloc(8);W32(at,(uint32_t)X);W32(at+4,(uint32_t)Y);if(R32(0xf74f0))call(c,0x76298,{R32(0xf74f0),foe?1u:0u,at});return true;}
+// a plain click on one of your own fighting robots chooses it alone. true: one was there
+bool choose_at(CPU*c,float wx,float wy){float cx,cy,W,H,z;if(!field_view(cx,cy,W,H,z)||!cmd_world())return false;float X=cx+(wx-W/2)*z,Y=cy+(wy-H/2)*z;uint32_t me=call(c,0x41c54,{}),w=cmd_world(),best=0;float bd=1e9f;
+  for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);if(j==0xf7db0||j==0xf7f3c||!j)continue;float dx=(int)R32(u+0x58)-X,dy=(int)R32(u+0x5c)-12-Y,d=dx*dx+dy*dy;if(d<bd&&d<22*22){bd=d;best=u;}}
+  if(!best)return false;static uint32_t t=0;if(!t)t=gmalloc(8);call(c,0x4bf50,{t,best});chosen={R32(t)};return true;}
 // where the chosen ones are now, in window game units
 void chosen_marks(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(chosen.empty()||!field_view(cx,cy,W,H,z)){if(!live())chosen.clear();return;}for(uint32_t h:chosen){uint32_t u=unit_of(c,h);if(!u)continue;out.push_back(W/2+((int)R32(u+0x58)-cx)/z);out.push_back(H/2+((int)R32(u+0x5c)-cy)/z);}out.push_back(z);}
 // ---- keys that press buttons. They do it like a finger: down, a moment later up, so everything sounds and moves as usual
