@@ -82,10 +82,10 @@ static int freecolor(int want){for(int k=0;k<MAXP;k++){int q=(want+k)%MAXP;if(!t
 static void setslot(int i,int kind,const char*name,int col){L.s[i].color=freecolor(col);L.s[i].kind=kind;L.s[i].team=0;L.s[i].place=-1;snprintf(L.s[i].name,sizeof L.s[i].name,"%s",name);}
 int players(const Lobby&l){int n=0;for(auto&s:l.s)n+=s.kind!=0;return n;}
 // a different number of starting places: nobody's choice fits any more
-static void dirty(){static int was=0;int b=mapspots(players(L));if(b!=was){was=b;for(auto&s:L.s)s.place=-1;}for(auto&p:peers)p.sent=0;}
+static void dirty(){static int was=0;int b=mapspots(players(L),L.gen);if(b!=was){was=b;for(auto&s:L.s)s.place=-1;}for(auto&p:peers)p.sent=0;}
 static void newid(){me=0;for(int i=0;i<4;i++)me=me<<8|g_mac[i+2];me^=(uint32_t)(ns()>>10)*2654435761u;}
 static void endmatch(){run=local=live=flag=clock_=false;solo=false;turns.clear();pending.clear();mineOut.clear();now_=&none;myHash.clear();stallSince=0;desync=false;}
-static int lastGen=2;void host(){leave();newid();note.clear();R=HOST;L=Lobby();L.gen=lastGen;L.map=1;L.seed=me%999983+1;
+static int lastGen=3;void host(){leave();newid();note.clear();R=HOST;L=Lobby();L.gen=lastGen;L.map=1;L.seed=me%999983+1;
 #ifdef ROBO_TEST
   if(getenv("ROBO_SEED"))L.seed=(uint32_t)atoi(getenv("ROBO_SEED"));
   if(getenv("ROBO_MAP"))L.map=atoi(getenv("ROBO_MAP"));
@@ -98,17 +98,17 @@ bool join_address(const std::string&s){uint32_t ip=inet_addr(s.c_str());if(ip==0
 void join(const Found&f){hip=f.ip;hport=f.port;R=CLIENT;in_=false;joinAt=heard=ns();sentAt=0;colorSeq=colorAck=0;placeWant=-1;lastMatch=0;L=Lobby();}
 void leave(){if(open_){Out o(BYE);o.u32(me);for(int k=0;k<3;k++){if(R==CLIENT)send(hip,hport,o);if(R==HOST)for(auto&p:peers)send(p.ip,p.port,o);}}shut();R=NONE;in_=false;peers.clear();F.clear();endmatch();}
 void set_map(int m,uint32_t seed){if(R!=HOST||run)return;L.map=m;L.seed=seed;dirty();}
-void set_gen(int g){if(R!=HOST||run||g<1||g>2||g==L.gen)return;L.gen=lastGen=g;for(auto&s:L.s)s.place=-1;dirty();}
+void set_gen(int g){if(R!=HOST||run||g<1||g>3||g==L.gen)return;L.gen=lastGen=g;for(auto&s:L.s)s.place=-1;dirty();}
 void cycle_slot(int i){if(R!=HOST||run||i<1||i>=MAXP)return;if(L.s[i].kind==2)L.s[i].kind=0;else if(L.s[i].kind==0)setslot(i,2,"Computer",i);else return;dirty();}
 // Nobody has chosen: the map's usual places. Somebody has: the others keep theirs, newcomers get a free one, close to their
 // team mates or else far from everybody.
-void places(const Lobby&l,int*pl){for(int i=0;i<MAXP;i++)pl[i]=-1;int o[MAXP],n=order(l,o);const int B=mapspots(n),N=4*B;bool chosen=false;bool used[MAPPLACES]={};for(int k=0;k<n;k++){int p=l.s[o[k]].place;if(p>=0&&p<N&&!used[p]){pl[o[k]]=p;used[p]=chosen=true;}}
+void places(const Lobby&l,int*pl){for(int i=0;i<MAXP;i++)pl[i]=-1;int o[MAXP],n=order(l,o);const int B=mapspots(n,l.gen),N=4*B;bool chosen=false;bool used[MAPPLACES]={};for(int k=0;k<n;k++){int p=l.s[o[k]].place;if(p>=0&&p<N&&!used[p]){pl[o[k]]=p;used[p]=chosen=true;}}
   if(!chosen){int q[MAPPLACES];if(n)mapplaces(l.seed,n,l.gen,q);for(int k=0;k<n;k++)pl[o[k]]=q[k];return;}
   std::vector<int> r=mapring(B,l.gen);int ring[MAPPLACES];for(int i=0;i<N;i++)ring[r[i]]=i;for(int k=0;k<n;k++){int s=o[k];if(pl[s]>=0)continue;int best=-1,bv=-1000000;for(int p=0;p<N;p++){if(used[p])continue;int other=N,mate=N;for(int j=0;j<MAXP;j++)if(pl[j]>=0){int d=abs(ring[p]-ring[pl[j]]);d=std::min(d,N-d);if(l.s[s].team&&l.s[j].team==l.s[s].team)mate=std::min(mate,d);else other=std::min(other,d);}int v=(mate<N?-10*mate:0)+other;if(v>bv){bv=v;best=p;}}pl[s]=best;used[best]=true;}}
 static void freeze(){int p[MAXP];places(L,p);for(int i=0;i<MAXP;i++)L.s[i].place=p[i];}
 static bool ask(int slot,int col,int team){colorWant=col;teamWant=team;colorSeq++;L.s[slot].color=col;L.s[slot].team=team;sentAt=0;return true;}
 bool set_team(int slot,int team){if(run||slot<0||slot>=MAXP||team<0||team>MAXTEAM)return false;if(R==HOST&&(slot==0||L.s[slot].kind==2)){L.s[slot].team=team;dirty();return true;}return R==CLIENT&&slot==L.mine&&in_&&ask(slot,L.s[slot].color,team);}
-bool set_place(int slot,int p){if(run||slot<0||slot>=MAXP||p<0||p>=4*mapspots(count())||!L.s[slot].kind)return false;int q[MAXP];places(L,q);if(q[slot]==p)return false;int there=-1;for(int i=0;i<MAXP;i++)if(q[i]==p)there=i;
+bool set_place(int slot,int p){if(run||slot<0||slot>=MAXP||p<0||p>=4*mapspots(count(),L.gen)||!L.s[slot].kind)return false;int q[MAXP];places(L,q);if(q[slot]==p)return false;int there=-1;for(int i=0;i<MAXP;i++)if(q[i]==p)there=i;
   if(R==HOST){freeze();if(there>=0)L.s[there].place=q[slot];L.s[slot].place=p;dirty();return true;}if(R==CLIENT&&slot==L.mine&&in_&&there<0){freeze();L.s[slot].place=placeWant=p;return ask(slot,L.s[slot].color,L.s[slot].team);}return false;}
 bool set_color(int slot,int col){if(run||slot<0||slot>=MAXP||col<0||col>=MAXP||taken(col,slot))return false;if(R==HOST&&(slot==0||L.s[slot].kind==2)){L.s[slot].color=col;dirty();return true;}
   if(R==CLIENT&&slot==L.mine&&in_)return ask(slot,col,L.s[slot].team);return false;}
@@ -136,7 +136,7 @@ static void hostPacket(int t,In&in,uint32_t ip,uint16_t port){if(t==HERE)return;
   if(t==JOIN){char nm[20];in.str(nm,20);int col=(int)in.u8();if(in.bad)return;if(!p){int s=-1;if(!run)for(int i=1;i<MAXP&&s<0;i++)if(!L.s[i].kind)s=i;if(s<0){Out o(FULL);o.u8(run);send(ip,port,o);return;}setslot(s,1,nm,col&15);Peer q{};q.ip=ip;q.port=port;q.id=id;q.slot=s;q.seen=ns();peers.push_back(q);dirty();}else{p->seen=ns();p->ip=ip;p->port=port;p->sent=0;}return;}
   if(!p)return;p->seen=ns();p->ip=ip;p->port=port;
   if(t==BYE){drop(pi,"has left");return;}
-  if(t==COLOR){uint32_t q=in.u32();int col=(int)in.u8()&15,team=(int)in.u8(),place=(int)in.u8()-1;if(!in.bad&&q>p->colorSeq){p->colorSeq=q;if(!run&&!taken(col,p->slot))L.s[p->slot].color=col;if(!run&&team<=MAXTEAM)L.s[p->slot].team=team;if(!run&&place>=0&&place<4*mapspots(count())){int q2[MAXP];places(L,q2);bool no=false;for(int i=0;i<MAXP;i++)no|=q2[i]==place;if(!no){freeze();L.s[p->slot].place=place;}}dirty();}return;}
+  if(t==COLOR){uint32_t q=in.u32();int col=(int)in.u8()&15,team=(int)in.u8(),place=(int)in.u8()-1;if(!in.bad&&q>p->colorSeq){p->colorSeq=q;if(!run&&!taken(col,p->slot))L.s[p->slot].color=col;if(!run&&team<=MAXTEAM)L.s[p->slot].team=team;if(!run&&place>=0&&place<4*mapspots(count(),L.gen)){int q2[MAXP];places(L,q2);bool no=false;for(int i=0;i<MAXP;i++)no|=q2[i]==place;if(!no){freeze();L.s[p->slot].place=place;}}dirty();}return;}
   if(t==STATUS&&run){if(in.u32()!=matchId||!p->in)return;int st=(int)in.u8();uint32_t want=in.u32(),ex=in.u32(),ht=in.u32(),h=in.u32(),base=in.u32();int n=(int)in.u8();if(in.bad)return;if(want>p->want)p->want=std::min<uint32_t>(want,(uint32_t)turns.size());if(ex>p->exec)p->exec=ex;if(st==1)p->loaded=true;if(ht&&ht>(p->hash.empty()?0:p->hash.rbegin()->first))p->hash[ht]=h;check(*p);
     for(int i=0;i<n;i++){Order o;in.raw(o.d,28);if(in.bad)break;o.slot=(uint8_t)slotOf[p->slot];if(base+i==p->orderSeq){p->orderSeq++;pending.push_back(o);}}
     if(st==2){gone(*p,"has left the battlefield");maybeover();}}}
@@ -144,8 +144,8 @@ static void lost(const char*why){note=why;logf_("%s",why);if(run&&local){for(int
 static void clientPacket(int t,In&in,uint32_t ip,uint16_t port){if(ip!=hip||port!=hport)return;
   if(t==FULL){lost(in.u8()?"That game has already started":"That game is full");return;}
   if(t==BYE){lost("The host has closed the game");return;}
-  if(t==LOBBY){Lobby N;int r=(int)in.u8();uint32_t id=in.u32();N.map=(int)in.u8();N.gen=in.u8()==1?1:2;N.seed=in.u32();N.mine=(int)in.u8()&15;uint32_t ack=in.u32();for(auto&s:N.s){s.kind=(int)in.u8();s.color=(int)in.u8()&15;s.team=std::min(MAXTEAM,(int)in.u8());s.place=std::min(MAPPLACES,(int)in.u8())-1;in.str(s.name,20);}if(in.bad||N.map<1||N.map>18)return;heard=ns();in_=true;colorAck=ack;
-    if(run&&local)return;if(!r){L=N;if(run)endmatch();if(colorSeq>colorAck){L.s[L.mine].color=colorWant;L.s[L.mine].team=teamWant;if(placeWant>=0&&placeWant<4*mapspots(count())){int q[MAXP];places(L,q);bool no=false;for(int i=0;i<MAXP;i++)no|=i!=L.mine&&q[i]==placeWant;if(!no){freeze();L.s[L.mine].place=placeWant;}}}else placeWant=-1;}else if(id!=lastMatch){L=N;begin(id);}return;}
+  if(t==LOBBY){Lobby N;int r=(int)in.u8();uint32_t id=in.u32();N.map=(int)in.u8();N.gen=std::min(3,std::max(1,(int)in.u8()));N.seed=in.u32();N.mine=(int)in.u8()&15;uint32_t ack=in.u32();for(auto&s:N.s){s.kind=(int)in.u8();s.color=(int)in.u8()&15;s.team=std::min(MAXTEAM,(int)in.u8());s.place=std::min(MAPPLACES,(int)in.u8())-1;in.str(s.name,20);}if(in.bad||N.map<1||N.map>18)return;heard=ns();in_=true;colorAck=ack;
+    if(run&&local)return;if(!r){L=N;if(run)endmatch();if(colorSeq>colorAck){L.s[L.mine].color=colorWant;L.s[L.mine].team=teamWant;if(placeWant>=0&&placeWant<4*mapspots(count(),L.gen)){int q[MAXP];places(L,q);bool no=false;for(int i=0;i<MAXP;i++)no|=i!=L.mine&&q[i]==placeWant;if(!no){freeze();L.s[L.mine].place=placeWant;}}}else placeWant=-1;}else if(id!=lastMatch){L=N;begin(id);}return;}
   if(t==TURNS&&run){if(in.u32()!=matchId)return;uint32_t ack=in.u32(),first=in.u32();int n=(int)in.u8();heard=ns();while(orderAcked<ack&&!mineOut.empty()){mineOut.erase(mineOut.begin());orderAcked++;}bool got=false;
     for(int i=0;i<n;i++){int k=(int)in.u8();std::vector<Order> v((size_t)k);for(auto&o:v){o.slot=(uint8_t)in.u8();in.raw(o.d,28);}if(in.bad)break;if(first+i==turns.size()){turns.push_back(v);got=true;}}if(got)statusOut();}}
 // Reach everybody around: known addresses, every network's broadcast address, and, as some routers and firewalls drop broadcasts,

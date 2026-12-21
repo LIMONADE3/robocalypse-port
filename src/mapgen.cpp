@@ -78,13 +78,15 @@ struct Gen{const Src&s;Rng r;int W,H,SW,SH;std::vector<Lab> q;std::vector<uint8_
       if(bc<INF){std::vector<Lab> keep=q;paste(a0,b0,a1,b1,0,0,0,0,bd[0],bd[1],bd[2],true);int n=slices();if(n<now){now=n;std::fill(tried.begin(),tried.end(),0);}else q=keep;}mask=nullptr;}}
 };
 int maptier(int players){return players<=2?2:players>=16?16:(players+1)/2*2;}
-int mapspots(int players){return players<=4?1:players<=8?2:players<=12?3:4;}
+int mapspots(int players,int gen){if(gen>=3)return players<=4?1:players<=8?2:4;return players<=4?1:players<=8?2:players<=12?3:4;}  // v3: as many at the side as at the top, so never 3
 // edge length in percent of the eight player map
 static int edge(int v,int tier,int lo){static const int F[9]={0,62,76,88,100,112,122,132,141};return tier==8?v:std::max(lo,(v*F[tier/2]+200)/400*4);}
 bool mapgen(int id,uint32_t seed,int players,int gen,int tries,const std::function<bool(const std::string&,Bytes&)>&rd,GenMap&out){
   Src s;s.id=id;Bytes g,p,a,b,ta,tb,m0,m1;if(!rd("gameplaymap.bin",g)||!rd("pathfmap.bin",p)||!rd("terrain1.scr",a)||!rd("terrain2.scr",b)||!rd("terrain/0.pvr",ta)||!rd("terrain/1.pvr",tb)||!rd("minimap/0.pvr",m0)||!rd("minimap/1.pvr",m1))return false;
   if(!atlas(ta,s.a1)||!atlas(tb,s.a2))return false;
-  s.W=(int)w4(g,0);s.H=(int)w4(g,4);const int SW=s.W,SH=s.H,tier=maptier(players),B=mapspots(players),W=edge(SW,tier,32),H=edge(SH,tier,40);const bool same=W==SW&&H==SH;const int part=(W*H*100)/(SW*SH);s.tw=(int)w4(a,0);s.th=(int)w4(a,4);if(s.tw!=2*SW||s.th<2*SH)return false;
+  s.W=(int)w4(g,0);s.H=(int)w4(g,4);const int SW=s.W,SH=s.H,tier=maptier(players),B=mapspots(players,gen),v3=gen>=3&&B>1,V3D=29;int W=edge(SW,tier,32),H=edge(SH,tier,40);
+  // v3: the corner (V3D cells each way) is nobody's; each half edge needs 20 cells a base
+  if(v3){W=std::max(W,(V3D+20*(B/2)+3)/4*4);H=std::max(H,(V3D+20*(B/2)+2+3)/4*4);}const bool same=W==SW&&H==SH;const int part=(W*H*100)/(SW*SH);s.tw=(int)w4(a,0);s.th=(int)w4(a,4);if(s.tw!=2*SW||s.th<2*SH)return false;
   auto grid=[&](const Bytes&f,std::vector<uint16_t>&t){t.resize((size_t)s.tw*s.th);for(int x=0;x<s.tw;x++)for(int y=0;y<s.th;y++){size_t o=8+2*((size_t)x*s.th+y);t[(size_t)y*s.tw+x]=(uint16_t)(f[o]|f[o+1]<<8);}};grid(a,s.t1);grid(b,s.t2);
   s.blk.resize((size_t)SW*SH);s.ob.resize((size_t)SW*SH);s.sm.resize((size_t)SW*SH*48);
   for(int y=0;y<SH;y++)for(int x=0;x<SW;x++){size_t i=(size_t)y*SW+x;s.blk[i]=w4(p,16+4*((size_t)SH*(x>>4)+y))>>(x&15)&1;int c2=0;int sum[48]={0};for(int v=0;v<16;v++)for(int u=0;u<16;u++){uint32_t c=s.pix(x*16+u,y*16+v);int k=((v>>2)*4+(u>>2))*3;sum[k]+=c&255;sum[k+1]+=c>>8&255;sum[k+2]+=c>>16&255;c2+=s.l2(x*16+u,y*16+v);}
@@ -116,10 +118,14 @@ bool mapgen(int id,uint32_t seed,int players,int gen,int tries,const std::functi
     for(int k=0;k<B;k++)dir[k]=base[k].y<H/2?1:(r.in(0,1)?1:-1);
     // second kind: everybody lives at the rim, in the corners first, in a room like the original's. Numbered along the rim, from the
     // middle of the upper edge past the corner to the middle of the left edge (see mapring)
-    struct Room{int kind=0,x0=0,y0=0,x1=0,y1=0;bool has(int x,int y)const{return x>=x0&&y>=y0&&x<=x1&&y<=y1;}}room[4];const auto&RM=ROOM[id];const bool rim=gen==2;
+    struct Room{int kind=0,x0=0,y0=0,x1=0,y1=0;bool has(int x,int y)const{return x>=x0&&y>=y0&&x<=x1&&y<=y1;}}room[4];const auto&RM=ROOM[id];const bool rim=gen>=2;
     if(rim){const int cw=std::min(RM.x1-RM.x0+1,W-6),ch=std::min(RM.y1+1,H-10);int nt=B-1;while(nt>0&&(W-cw)/nt<28)nt--;if(nt<B-1&&(H-2-ch)/(B-1-nt)<30&&(W-cw)/(nt+1)>=23)nt++;const int ns=B-1-nt;
+      // v3: no corner; the same number at the top as at the side, all bases the same size
+      if(v3){const int t=B/2,uw=(W-V3D)/t,uh=(H-2-V3D)/t;int h=std::min(std::min(19,std::min(uw,uh)/2),RM.m-RM.x0+1);h=std::min(h,RM.y1-1);
+        for(int k=0;k<B;k++){Room&o=room[k];if(k<t){int c=V3D+uw*(t-1-k)+uw/2;o.kind=1;o.x0=c-h;o.x1=std::min(W-1,c+h-1);o.y0=0;o.y1=ch-1;base[k]={c,5};}
+          else{int j=k-t,c=V3D+uh*j+uh/2;o.kind=2;o.x0=0;o.x1=std::min(cw-1,24);o.y0=c-h;o.y1=c+h-1;base[k]={5,c};}}}
       // four to a quarter (13 to 16 players): no corner, two at the top and two at the side, so that every edge has as many as the others
-      if(B==4&&W>=84&&H>=84){const int t=2,n=2;for(int k=0;k<B;k++){Room&o=room[k];if(k<t){int c=W-W*(2*k+1)/(2*t),h=std::min(std::min(19,W/(2*t)),std::min(RM.m-RM.x0+1,c));o.kind=1;o.x0=c-h;o.x1=c+h-1;o.y0=0;o.y1=ch-1;base[k]={c,5};}
+      else if(B==4&&W>=84&&H>=84){const int t=2,n=2;for(int k=0;k<B;k++){Room&o=room[k];if(k<t){int c=W-W*(2*k+1)/(2*t),h=std::min(std::min(19,W/(2*t)),std::min(RM.m-RM.x0+1,c));o.kind=1;o.x0=c-h;o.x1=c+h-1;o.y0=0;o.y1=ch-1;base[k]={c,5};}
           else{int j=k-t,h=std::min(std::min(17,H/(2*n)),RM.y1-1),c=std::max(H*(2*j+1)/(2*n),ch+h);c=std::min(c,H-3-h);o.kind=2;o.x0=0;o.x1=std::min(cw-1,24);o.y0=c-h;o.y1=c+h-1;base[k]={5,c};}}}
       else for(int k=0;k<B;k++){Room&o=room[k];if(k==nt){o.x0=0;o.y0=0;o.x1=cw-1;o.y1=ch-1;base[k]={RM.hx-RM.x0,std::min(RM.hy,6)};continue;}
         if(k<nt){int u=(W-cw)/nt,c=W-u*k-u/2,h=std::min(std::min(19,u/2),std::min(RM.m-RM.x0+1,c<W-c?c:W-c));o.kind=1;o.x0=c-h;o.x1=c+h-1;o.y0=0;o.y1=ch-1;base[k]={c,5};}
@@ -134,7 +140,15 @@ bool mapgen(int id,uint32_t seed,int players,int gen,int tries,const std::functi
           if(bc<15000){int cx=(bp[0]+bp[2])/2,cy=(bp[1]+bp[3])/2,cw=bp[7]&255,ch=bp[7]>>8;G.paste(bp[0],bp[1],bp[2],bp[3],cx-cw/2,cy-ch/2,cx+cw/2,cy+ch/2,bp[4],bp[5],bp[6],true);}}};
     bgpatch(same?12:std::max(6,12*part/100));
     // base ground: free, like the ground around the original headquarters
-    auto tmpl=[&](int k,std::vector<Pt>&o){if(rim){static const Pt t[3][4]={{{0,0},{6,5},{-1,6},{3,6}},{{0,0},{0,8},{-2,5},{2,5}},{{0,0},{8,0},{5,-2},{5,2}}};for(auto&e:t[room[k].kind])o.push_back({base[k].x+e.x,base[k].y+e.y});return;}static const Pt t[]={{0,3},{0,-3},{-5,2},{5,2}};for(auto&e:t)o.push_back({base[k].x+e.x,base[k].y+e.y*dir[k]});};  // hq, flag, unit, unit
+    // v3: every base is the same drawing, for a base at the top; at the side it is turned (x and y swapped). From the headquarters:
+    // flag, two doors where units come out, five building pads (3, 4 or 5 are used) and four scrap heaps (3 or 4), the heaps tucked
+    // in beside the headquarters, between it and the edge of the map, like most original bases
+    static const Pt T3[4]={{0,0},{0,12},{-2,5},{2,5}},P3[5]={{-5,9},{5,9},{-5,15},{5,15},{0,20}},G3[4]={{-6,-2},{6,-2},{-7,2},{7,2}};
+    // pads are 7 x 5 cells whichever way the base faces, so at the side they stand in columns instead (given as x, y here)
+    static const Pt P3S[5]={{10,-4},{10,4},{18,-4},{18,4},{25,0}};
+    auto at3=[&](int k,Pt d){return room[k].kind==2?Pt{base[k].x+d.y,base[k].y+d.x}:Pt{base[k].x+d.x,base[k].y+d.y};};
+    auto pad3=[&](int k,int i){return room[k].kind==2?Pt{base[k].x+P3S[i].x,base[k].y+P3S[i].y}:at3(k,P3[i]);};
+    auto tmpl=[&](int k,std::vector<Pt>&o){if(v3){for(auto&e:T3)o.push_back(at3(k,e));return;}if(rim){static const Pt t[3][4]={{{0,0},{6,5},{-1,6},{3,6}},{{0,0},{0,8},{-2,5},{2,5}},{{0,0},{8,0},{5,-2},{5,2}}};for(auto&e:t[room[k].kind])o.push_back({base[k].x+e.x,base[k].y+e.y});return;}static const Pt t[]={{0,3},{0,-3},{-5,2},{5,2}};for(auto&e:t)o.push_back({base[k].x+e.x,base[k].y+e.y*dir[k]});};  // hq, flag, unit, unit
     G.rooms=true;if(rim)for(int k=0;k<B;k++){const Room&o=room[k];auto put=[&](int x0,int y0,int x1,int y1,int dx,int dy,int f){const int m=10;long long v=G.paste(std::max(0,x0-m),std::max(0,y0-m),std::min(W-1,x1+m),std::min(H-1,y1+m),x0,y0,x1,y1,dx,dy,f,true);(void)v;};const int S0=SYM[id].s;const bool R0=SYM[id].t=='R';
         auto keep=[&](int x0,int y0,int x1,int y1){for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++)G.prot[(size_t)y*W+x]=1;};
         if(o.kind==0)put(o.x0,o.y0,o.x1,o.y1,RM.x0,0,RM.f);
@@ -147,6 +161,11 @@ bool mapgen(int id,uint32_t seed,int players,int gen,int tries,const std::functi
         if(bad>=bc/2500+1||bad>=INF)continue;long long v=G.paste(px0,py0,px1,py1,x0,y0,x1,y1,dx,dy,f,false);if(v>=INF/2)continue;v=v/5+2500LL*bad;if(v<bc){bc=v;bd[0]=dx;bd[1]=dy;bd[2]=f;}}
       if(bc<INF)G.paste(px0,py0,px1,py1,x0,y0,x1,y1,bd[0],bd[1],bd[2],true);for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++)G.prot[(size_t)y*W+x]=1;}
     G.rooms=false;bgpatch(same?14:std::max(7,14*part/100));G.heal();
+    // v3: plain ground under all of a base's drawing, a cell round every piece, so that every base is the same
+    if(v3)for(int k=0;k<B;k++){std::vector<uint8_t> m((size_t)W*H,0);auto box=[&](Pt c,int rx,int ry){for(int y=c.y-ry-1;y<=c.y+ry+1;y++)for(int x=c.x-rx-1;x<=c.x+rx+1;x++)if(x>=0&&y>=2&&x<W&&y<H-2)m[(size_t)y*W+x]=1;};
+      for(int i=0;i<4;i++)box(at3(k,T3[i]),i?1:3,i?1:3);for(int i=0;i<5;i++)box(pad3(k,i),3,2);for(auto&e:G3)box(at3(k,e),1,1);
+      int x0=W,y0=H,x1=-1,y1=-1;for(int y=0;y<H;y++)for(int x=0;x<W;x++)if(m[(size_t)y*W+x]&&s.obs(G.at(x,y))){x0=std::min(x0,x);x1=std::max(x1,x);y0=std::min(y0,y);y1=std::max(y1,y);}
+      for(int by=y0;by<=y1;by+=8)for(int bx=x0;bx<=x1;bx+=8){std::vector<uint8_t> p2((size_t)W*H,0);int u0=W,v0=H,u1=-1,v1=-1;for(int y=by;y<=std::min(y1,by+7);y++)for(int x=bx;x<=std::min(x1,bx+7);x++)if(m[(size_t)y*W+x]&&s.obs(G.at(x,y))){p2[(size_t)y*W+x]=1;u0=std::min(u0,x);u1=std::max(u1,x);v0=std::min(v0,y);v1=std::max(v1,y);}if(u1>=0)G.clearing(p2,u0,v0,u1,v1);}}
     // a room without a way out gets one
     if(rim)for(int k=0;k<B;k++){const int MX=W/2+W/4,MY=H-6;auto wall=[&](int x,int y){return s.bl(G.at(x,y))!=0;};std::vector<int> ds((size_t)W*H,1<<29),from((size_t)W*H,-1);
         int st=-1;for(int r2=0;r2<8&&st<0;r2++)for(int y=std::max(2,base[k].y-r2);y<=base[k].y+r2&&st<0;y++)for(int x=std::max(0,base[k].x-r2);x<=base[k].x+r2;x++)if(x<W&&y<H&&!wall(x,y)){st=y*W+x;break;}if(st<0)continue;
@@ -159,7 +178,7 @@ bool mapgen(int id,uint32_t seed,int players,int gen,int tries,const std::functi
         for(int by=y0;by<=y1;by+=8)for(int bx=x0;bx<=x1;bx+=8){std::vector<uint8_t> p2((size_t)W*H,0);int u0=W,v0=H,u1=-1,v1=-1;for(int y=by;y<=std::min(y1,by+7);y++)for(int x=bx;x<=std::min(x1,bx+7);x++)if(m[(size_t)y*W+x]){p2[(size_t)y*W+x]=1;u0=std::min(u0,x);u1=std::max(u1,x);v0=std::min(v0,y);v1=std::max(v1,y);}if(u1>=0)G.clearing(p2,u0,v0,u1,v1);}}
     int cuts=G.slices();
     // the whole map
-    const int FW=2*W,FH=2*H;std::vector<Lab> full((size_t)FW*FH);bool rot=SYM[id].t=='R'&&gen!=2,turn=SYM[id].t=='R'&&!rot; // the second kind is always mirrored top to bottom, so that corners stay corners
+    const int FW=2*W,FH=2*H;std::vector<Lab> full((size_t)FW*FH);bool rot=SYM[id].t=='R'&&gen<2,turn=SYM[id].t=='R'&&!rot; // the second kind is always mirrored top to bottom, so that corners stay corners
    
     auto img=[&](Pt c,int k)->Pt{if(k&2){c.y=FH-1-c.y;if(rot)c.x=W-1-c.x;}if(k&1)c.x=FW-1-c.x;return c;};
     for(int y=0;y<H;y++)for(int x=0;x<W;x++)for(int k=0;k<4;k++){Lab l=G.at(x,y);if(k&2){l=s.partner(l);if(turn)l.f^=1;}if(k&1)l.f^=1;Pt c=img({x,y},k);full[(size_t)c.y*FW+c.x]=l;}
@@ -172,7 +191,7 @@ bool mapgen(int id,uint32_t seed,int players,int gen,int tries,const std::functi
     int bad=0;std::vector<Pt> bt[4];
     static const int RX[4]={3,1,1,1},RY[4]={3,1,1,1};
     std::vector<int> walk;auto walks=[&](int k,bool wide=false){walk.assign((size_t)W*H,-1);if(!rim)return;const Room&o=room[k];auto B2=[&](int x,int y){return blk[(size_t)y*FW+x]||blk[(size_t)(FH-1-y)*FW+x];};std::vector<int> qu{bt[k][0].y*W+bt[k][0].x};walk[qu[0]]=0;for(size_t i=0;i<qu.size();i++){int x=qu[i]%W,y=qu[i]/W;static const int D[8]={1,0,-1,0,0,1,0,-1};for(int j=0;j<4;j++){int X=x+D[2*j],Y=y+D[2*j+1];if(X<0||Y<0||X>=W||Y>=H||(!wide&&!o.has(X,Y))||walk[(size_t)Y*W+X]>=0||B2(X,Y))continue;walk[(size_t)Y*W+X]=walk[qu[i]]+1;qu.push_back(Y*W+X);}}};bool inside=rim;
-    for(int k=0;k<B;k++){tmpl(k,bt[k]);for(int i=0;i<4;i++){Pt&t=bt[k][i];t.x=std::min(W-2,std::max(1,t.x));if(rim&&i==1)walks(k);auto lost=[&](Pt c){return rim&&i&&walk[(size_t)c.y*W+c.x]<0;};
+    for(int k=0;k<B;k++){tmpl(k,bt[k]);if(v3){for(int i=0;i<4;i++){Pt&t=bt[k][i];if(t.x<1||t.x>W-2||clear(t,RX[i],RY[i]))bad+=i==0?8:3;mark(t,RX[i],RY[i]);}continue;}for(int i=0;i<4;i++){Pt&t=bt[k][i];t.x=std::min(W-2,std::max(1,t.x));if(rim&&i==1)walks(k);auto lost=[&](Pt c){return rim&&i&&walk[(size_t)c.y*W+c.x]<0;};
           if(clear(t,RX[i],RY[i])||lost(t)){int bd=1<<30;Pt b2=t;for(int dy=-5;dy<=5;dy++)for(int dx=-5;dx<=5;dx++){Pt c{t.x+dx,t.y+dy};if(c.x<1||c.y<2||c.x>W-2||c.y>H-2||isused(c,RX[i],RY[i]))continue;int cl=clear(c,RX[i],RY[i])*1000+(lost(c)?3000:0)+dx*dx+dy*dy;if(cl<bd){bd=cl;b2=c;}}t=b2;if(bd>=1000)bad+=i==0?8:i==1?3:1;}
           mark(t,RX[i],RY[i]);}}
     // what belongs to a starting base: 3 to 5 building pads (the same number for everybody) and at least 3 scrap heaps, never a battery.
@@ -182,6 +201,8 @@ bool mapgen(int id,uint32_t seed,int players,int gen,int tries,const std::functi
     auto home=[&](Pt c,int k){int d=dist2(c,bt[k][1]);for(int j=0;j<B;j++)for(int m=0;m<4;m++)if((j!=k||m)&&dist2(c,img(bt[j][1],m))<=d+30)return false;return true;};
     auto place=[&](int k,int rx,int ry,int gx,int gy,int near2,int far2,Pt wish,Pt&o){int bd=1<<30;for(int y=std::max(ry+(rim?1:2),bt[k][0].y-15);y<=std::min(H-2-ry,bt[k][0].y+(rim?24:15));y++)for(int x=std::max(rx+1,bt[k][0].x-17);x<=std::min(W-2-rx,bt[k][0].x+(rim?34:17));x++){Pt c{x,y};int d=dist2(c,bt[k][0]);if(d<near2||d>far2||isused(c,rx+gx,ry+gy)||!home(c,k)||clear(c,rx,ry)||(inside&&(walk[(size_t)y*W+x]<0||walk[(size_t)y*W+x]>(rim?44:34))))continue;int v=dist2(c,wish)*2+d+r.in(0,12);if(v<bd){bd=v;o=c;}}if(bd==1<<30)return false;mark(o,rx,ry);return true;};
     for(int k=0;k<B;k++){Pt h=bt[k][0];int q=dir[k];walks(k);Pt w[5]={{h.x-8,h.y-6*q},{h.x+8,h.y-6*q},{h.x-10,h.y+2*q},{h.x+10,h.y+2*q},{h.x,h.y-11*q}};Pt g[4]={{h.x-9,h.y+9*q},{h.x+9,h.y+9*q},{h.x,h.y+12*q},{h.x-13,h.y-2*q}};Pt o;inside=rim;
+      if(v3){for(int i=0;i<padn;i++){Pt c=pad3(k,i);if(clear(c,3,2))bad+=3;mark(c,3,2);bp[k].push_back(c);}
+        for(int i=0;i<gearn;i++){Pt c=at3(k,G3[i]);if(clear(c,1,1))bad+=3;mark(c,1,1);bg[k].push_back(c);}continue;}
       if(rim){static const Pt WP[3][5]={{{10,-1},{0,11},{10,7},{17,2},{8,13}},{{-10,1},{10,1},{-7,9},{7,9},{0,13}},{{4,-10},{4,10},{12,-6},{12,6},{16,0}}},GP[3][4]={{{16,-3},{-3,16},{16,10},{12,-3}},{{-13,-2},{13,-2},{0,16},{-12,12}},{{0,-12},{0,12},{18,0},{10,-12}}};for(int i=0;i<5;i++)w[i]={h.x+WP[room[k].kind][i].x,h.y+WP[room[k].kind][i].y};for(int i=0;i<4;i++)g[i]={h.x+GP[room[k].kind][i].x,h.y+GP[room[k].kind][i].y};
         // first with room to walk between the buildings, then as tight as in the original, at last outside the walls
         const std::vector<uint8_t> was=used;for(int t=0;t<3;t++){used=was;bp[k].clear();bg[k].clear();inside=true;if(t==2)walks(k,true);const int g1=t?0:1,n1=t?3:padn;Pt c0=h;if(t)for(Pt&q2:w)q2=c0;
@@ -251,11 +272,19 @@ bool mapgen(int id,uint32_t seed,int players,int gen,int tries,const std::functi
   if(bestScore<-999999)return false;out=std::move(best);return true;}
 // place = copy*B+spot (copy: 1 right half, 2 lower half). A ring around the map, so team mates (neighbouring numbers) are neighbours:
 // down the left half, up the right one
-std::vector<int> mapring(int B,int gen){if(gen==2){std::vector<int> v;for(int i=0;i<B;i++)v.push_back(i);for(int i=B;i--;)v.push_back(2*B+i);for(int i=2*B;i--;)v.push_back(v[(size_t)i]+B);return v;}static const std::vector<int> L[5]={{},{0,2},{0,1,5,4},{1,0,2,8,6,7},{0,1,3,2,10,11,9,8}};std::vector<int> v=L[B];for(size_t i=L[B].size();i--;)v.push_back(((L[B][i]/B)^1)*B+L[B][i]%B);return v;}
-void mapplaces(uint32_t seed,int players,int gen,int*place){uint32_t q=(seed+77)*2654435761u;auto two=[&]{q^=q<<13;q^=q>>17;q^=q<<5;return (int)(q>>20&1);};for(int i=0;i<4;i++)two();const int B=mapspots(players);const std::vector<int> ring=mapring(B,gen);const int N=4*B;
+std::vector<int> mapring(int B,int gen){if(gen>=2){std::vector<int> v;for(int i=0;i<B;i++)v.push_back(i);for(int i=B;i--;)v.push_back(2*B+i);for(int i=2*B;i--;)v.push_back(v[(size_t)i]+B);return v;}static const std::vector<int> L[5]={{},{0,2},{0,1,5,4},{1,0,2,8,6,7},{0,1,3,2,10,11,9,8}};std::vector<int> v=L[B];for(size_t i=L[B].size();i--;)v.push_back(((L[B][i]/B)^1)*B+L[B][i]%B);return v;}
+// v3: the edges clockwise from the upper left corner, each as a list of places (copy*B+spot), from its first corner to its second
+static std::vector<std::vector<int>> v3sides(int B){auto P=[B](int cp,int k){return cp*B+k;};if(B==2)return {{P(0,0),P(1,0)},{P(1,1),P(3,1)},{P(3,0),P(2,0)},{P(2,1),P(0,1)}};
+  return {{P(0,1),P(0,0),P(1,0),P(1,1)},{P(1,2),P(1,3),P(3,3),P(3,2)},{P(3,1),P(3,0),P(2,0),P(2,1)},{P(2,2),P(2,3),P(0,3),P(0,2)}};}
+void mapplaces(uint32_t seed,int players,int gen,int*place){uint32_t q=(seed+77)*2654435761u;auto two=[&]{q^=q<<13;q^=q>>17;q^=q<<5;return (int)(q>>20&1);};for(int i=0;i<4;i++)two();const int B=mapspots(players,gen);
+  // v3: as many on each edge as can be (they differ by one at most), spread along it; never two edges crowding the same corner.
+  // Then everybody in order round the map, so that neighbouring numbers (team mates) are neighbours
+  if(gen>=3&&B>1){auto sd=v3sides(B);int n[4],per=players/4,rem=players%4;bool tall=two();static const int EX[2][3][3]={{{0},{0,2},{0,2,1}},{{1},{1,3},{1,3,0}}};for(int e=0;e<4;e++)n[e]=per;for(int i=0;i<rem;i++)n[EX[tall][rem-1][i]]++;
+    static const std::vector<int> PK4[5]={{},{1},{1,2},{1,2,3},{0,1,2,3}},PK2[3]={{},{0},{0,1}};std::vector<int> ring;for(int e=0;e<4;e++){const auto&pk=B==2?PK2[n[e]]:PK4[n[e]];for(int i:pk)ring.push_back(sd[(size_t)e][(size_t)i]);}
+    int o=(int)(q>>8)%players;for(int i=0;i<players;i++)place[i]=ring[(size_t)((i+o)%players)];return;}const std::vector<int> ring=mapring(B,gen);const int N=4*B;
   if(players<=2){int o=two()*2+two();place[0]=ring[o];if(players>1)place[1]=ring[(o+2)&3];} // opposite corners
   else if(players%2==0){ // left and right half are exact mirror images: the first half of the players (a team, perhaps) gets one side
-    static const int L6[2][3]={{0,1,5},{4,5,1}};int h=players/2,v=two(),sw=two();for(int i=0;i<h;i++){int a=h==3&&gen!=2?L6[v][i]:ring[v?2*B-1-i*2*B/h:i*2*B/h];place[i]=((a/B)^(sw?1:0))*B+a%B;place[players-1-i]=((a/B)^(sw?0:1))*B+a%B;}}
+    static const int L6[2][3]={{0,1,5},{4,5,1}};int h=players/2,v=two(),sw=two();for(int i=0;i<h;i++){int a=h==3&&gen<2?L6[v][i]:ring[v?2*B-1-i*2*B/h:i*2*B/h];place[i]=((a/B)^(sw?1:0))*B+a%B;place[players-1-i]=((a/B)^(sw?0:1))*B+a%B;}}
   else{int o=((two()*2+two())*2+two())*2+two();for(int i=0;i<players;i++)place[i]=ring[(i*N/players+o)%N];}}
 void mapseat(GenMap&m,const int*owner){const auto&q=m.plan;const int B=q.B,W=q.W,H=q.H,FW=2*W,FH=2*H;const bool rot=q.rot;const int*spot=owner;const auto&blk=m.blk;m.gameplay.clear();m.marks.clear();
     auto P0=[](GenMap::Pos p){return Pt{p.x,p.y};};std::vector<Pt> flags,bt[4],bp[4],bg[4];for(auto&f:q.flags)flags.push_back(P0(f));for(int k=0;k<B;k++){for(auto&t:q.bt[k])bt[k].push_back(P0(t));for(auto&t:q.bp[k])bp[k].push_back(P0(t));for(auto&t:q.bg[k])bg[k].push_back(P0(t));}Pt bb[4];for(int k=0;k<B;k++)bb[k]=P0(q.bb[k]);

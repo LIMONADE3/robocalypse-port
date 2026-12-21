@@ -67,6 +67,7 @@ Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged
 * Every map is built from a random seed out of one of the 18 originals, as large as the number of players needs
   (2 players: one and a half times the original area, 8: four times, 16: eight times). Left and right are exact mirror
   images; top and bottom match closely (objects cannot be drawn upside down). "Shuffle" makes another one.
+* "Maps v3" (the host's button next to Shuffle, the default; it goes v3, v1, v2): every edge gets as many players as the others (one more at most), and every starting base is the same: the same pads and scrap heaps in the same places, the scrap tucked in beside the headquarters toward the edge. Up to 4 players start in the corners.
 * "Maps v2" (the host's button next to Shuffle): everybody starts at the edge of the map, the corners first, in a base like the original map's, walls and trees included. "Maps v1" spreads the starting places over the whole map as before. With 13 to 16 players on a wide enough map, v2 leaves the corners empty and puts four bases on every edge.
 * The unit limit starts as in the original and rises by 6 with every captured flag. There is no maximum.
 * Every starting base has the same 3 to 5 building pads and the same 3 or 4 scrap heaps, and never a battery. The first neutral flag on

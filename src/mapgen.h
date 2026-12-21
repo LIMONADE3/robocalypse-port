@@ -13,7 +13,7 @@ void mapseat(GenMap&m,const int*owner);
 // the usual places for this many players: place[player-1]
 void mapplaces(uint32_t seed,int players,int gen,int*place);
 int maptier(int players);                                // 2, 4 .. 16: maps are made for this many players
-int mapspots(int players);                               // starting places in each quarter of the map
+int mapspots(int players,int gen);                       // starting places in each quarter of the map (gen: map making v1, v2, v3)
 std::vector<int> mapring(int spots,int gen);                     // all places, neighbours next to each other
 // id 1..18; nobody has a place yet afterwards. rd reads a file of the original map's folder
 // gen 1: starting places spread over the whole map; 2: along its edges and in the corners
