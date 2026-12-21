@@ -20,6 +20,9 @@ PC controls in a mission:
 |---|---|
 | W A S D or arrow keys | move the camera |
 | drag with the middle mouse button | move the camera |
+| drag a box with the left mouse button | choose your fighting robots inside it (builders and heroes are left out); a plain click works as before |
+| right click | send the chosen robots there (they attack enemies they meet). With only a hero chosen, move the hero |
+| (sent robots) | they stay where they were sent until you put down an Action or Defend flag, then they go back to their squad |
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
 | F9 | let the mouse leave the window / keep it inside |
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |

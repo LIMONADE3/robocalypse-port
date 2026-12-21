@@ -2707,6 +2707,7 @@ W32(r[13]+0xcu,r[12]);
 r[14]=0x58628u;h__Unwind_SjLj_Resume(c);return;
 }
 void f_58638(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+L_58638: if(k_58638(c))goto L_58638;
 r[2]=R32(r[1]);
 r[12]=r[0];
 r[3]=r[2]-0x1u;

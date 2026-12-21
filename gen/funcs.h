@@ -4736,5 +4736,6 @@ int k_41df8(CPU*);
 int k_49558(CPU*);
 int k_495b8(CPU*);
 int k_54918(CPU*);
+int k_58638(CPU*);
 int k_9b198(CPU*);
 int k_af380(CPU*);

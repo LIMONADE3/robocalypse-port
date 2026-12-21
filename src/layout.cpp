@@ -239,6 +239,24 @@ int hover(CPU*c,float bx,float by,float wx,float wy){if(hot.empty()&&!live())ret
   static uint32_t t=0;if(!t)t=gmalloc(32);call(c,0x5602c,{st,(uint32_t)X,(uint32_t)Y,t});uint32_t me=call(c,0x41c54,{}),u=R32(t),b=R32(t+8),d=R32(t+16),p=R32(t+24),own=u?R32(u+780):b?R32(b+48):p?R32(p+40):0;
   const bool enemy=own&&own!=me&&(u||b)&&call(c,0x49158,{me,own})==1;if(enemy&&(hero||(placing&&flagKind==CUR_ACTION)))return CUR_ENEMY;
   if(placing||(!u&&!b&&!p&&!d))return none;if(own==me)return p&&!u&&!b?CUR_BUILD:CUR_HAND;return CUR_LOOK;}
+// ---- PC: drag a box with the left button to choose robots, right click sends them (see newmode.cpp)
+uint32_t cmd_world();uint32_t unit_of(CPU*,uint32_t);uint32_t unit_job(uint32_t);bool units_can_command();void units_command(CPU*,uint32_t,const std::vector<uint32_t>&);
+static std::vector<uint32_t> chosen;
+// the battlefield itself is under bx,by (no button, panel or message), and a box may start there
+bool field_free(CPU*c,float bx,float by){if(!g_pc||!live()||paused()||talking(c)||!units_can_command())return false;for(int i=1;i>=0;i--){Place r=place(i);bool in=bx>=r.x&&by>=r.y&&bx<r.x+r.w*r.s&&by<r.y+r.h*r.s;if(i==0&&in)in=landscape_?bx>=g_lw-r.cut:by<r.cut;if(in)return false;}
+  for(auto&h:hot){Win*w=winof(R32(h.b+0x30));if(w&&w->name.compare(0,10,"PausePanel")&&bx>=h.x0&&bx<h.x1&&by>=h.y0&&by<h.y1)return false;}
+  uint32_t st=R32(mission()+0x12a68),vt=st?R32(st):0;return vt!=0xf8a64;}               // not while an Action or Defend flag is being placed
+bool hero_chosen(){uint32_t m=mission(),st=m?R32(m+0x12a68):0;return st&&R32(st)==0xf89f4;}
+// window position (game units from the corner) <-> battlefield pixels
+bool field_view(float&cx,float&cy,float&W,float&H,float&z){if(!live())return false;viewCentre(mission()+160,cx,cy);W=g_lh;H=g_lw;if(!landscape_)std::swap(W,H);z=g_zoom;return true;}
+void choose_box(CPU*c,float ax,float ay,float bx,float by){chosen.clear();float cx,cy,W,H,z;if(!field_view(cx,cy,W,H,z)||!cmd_world())return;if(ax>bx)std::swap(ax,bx);if(ay>by)std::swap(ay,by);
+  float x0=cx+(ax-W/2)*z-10,x1=cx+(bx-W/2)*z+10,y0=cy+(ay-H/2)*z-10,y1=cy+(by-H/2)*z+10;uint32_t me=call(c,0x41c54,{}),w=cmd_world();static uint32_t t=0;if(!t)t=gmalloc(8);
+  for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);if(j==0xf7db0||j==0xf7f3c)continue;float X=(float)(int)R32(u+0x58),Y=(float)(int)R32(u+0x5c);if(X<x0||X>x1||Y<y0||Y>y1)continue;call(c,0x4bf50,{t,u});chosen.push_back(R32(t));if(chosen.size()>=60)break;}}
+void choose_none(){chosen.clear();}
+bool send_chosen(CPU*c,float wx,float wy){std::vector<uint32_t> v;for(uint32_t h:chosen)if(unit_of(c,h))v.push_back(h);chosen=v;float cx,cy,W,H,z;if(v.empty()||!field_view(cx,cy,W,H,z))return false;int X=(int)lrintf(cx+(wx-W/2)*z),Y=(int)lrintf(cy+(wy-H/2)*z);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return true;
+  units_command(c,(uint32_t)(X>>4)<<16|(uint16_t)(Y>>4),v);return true;}
+// where the chosen ones are now, in window game units
+void chosen_marks(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(chosen.empty()||!field_view(cx,cy,W,H,z)){if(!live())chosen.clear();return;}for(uint32_t h:chosen){uint32_t u=unit_of(c,h);if(!u)continue;out.push_back(W/2+((int)R32(u+0x58)-cx)/z);out.push_back(H/2+((int)R32(u+0x5c)-cy)/z);}out.push_back(z);}
 // ---- keys that press buttons. They do it like a finger: down, a moment later up, so everything sounds and moves as usual
 void touch_event(CPU*c,int phase,float x,float y);
 struct Press{std::string name;int stage;uint64_t at;float x,y;};static std::vector<Press> presses;
