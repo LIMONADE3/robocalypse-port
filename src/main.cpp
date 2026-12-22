@@ -132,12 +132,12 @@ static void present(bool fresh);
 void key_labels(CPU*,std::vector<std::pair<std::string,std::array<float,4>>>&);std::vector<uint8_t> key_badge(const std::string&,int);
 static std::vector<std::pair<std::string,std::array<float,4>>> labels;
 // ---- PC: left button drags a box around robots (a click still taps), the right button sends them, or the chosen hero
-bool field_free(CPU*,float,float);bool choose_at(CPU*,float,float);bool hero_chosen();void choose_box(CPU*,float,float,float,float);void choose_none();bool send_chosen(CPU*,float,float);void chosen_marks(CPU*,std::vector<float>&);
+void chosen_x(CPU*);bool on_clear(float,float);bool field_free(CPU*,float,float);bool choose_at(CPU*,float,float);bool hero_chosen();void choose_box(CPU*,float,float,float,float);void choose_none();bool send_chosen(CPU*,float,float);void chosen_marks(CPU*,std::vector<float>&);
 static bool boxDown=false,boxing=false;static float boxA[2],boxB[2],tapAt[2];static uint64_t tapUp=0;static std::vector<float> marks;
 static bool onField(CPU*c,float x,float y){int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);return field_free(c,bx,by);}
 static void toGame(float x,float y,float&gx,float&gy){int w,h;winsize(&w,&h);float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);gx=(x-x0)/u;gy=(y-y0)/u;}
 static void tap(CPU*c,float x,float y){tp(c,0,x,y);tapAt[0]=x;tapAt[1]=y;tapUp=now_ns()+50000000ull;}
-bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_marks(c,marks);if(PC)key_labels(c,labels);
+bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_x(c);if(PC)chosen_marks(c,marks);if(PC)key_labels(c,labels);
 #ifdef ROBO_TEST
   if(getenv("HOTLOG")){std::string q;for(auto&l:labels){char z[40];snprintf(z,40," %s@%.0f,%.0f",l.first.c_str(),l.second[0],l.second[1]);q+=z;}logf_("STATE cursor %d keys%s",cursorKind,q.c_str());}
 #endif
@@ -149,7 +149,7 @@ bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>
     case SDL_MOUSEBUTTONDOWN:if(PC&&e.button.button==2)mid=true;if(e.button.button==1&&!down&&!boxDown){float x,y;evpos(e.button.x,e.button.y,x,y);if(PC&&!tapUp&&onField(c,x,y)){boxDown=true;boxing=false;boxA[0]=boxB[0]=x;boxA[1]=boxB[1]=y;}down=true;tp(c,0,x,y);}
       if(PC&&e.button.button==3&&!down&&!boxDown&&!tapUp){float x,y,gx,gy;evpos(e.button.x,e.button.y,x,y);toGame(x,y,gx,gy);if(!send_chosen(c,gx,gy)&&hero_chosen()&&onField(c,x,y))tap(c,x,y);}break;
     case SDL_MOUSEMOTION:if(mid){float x,y,u=units(x,y);cam_move(c,-e.motion.xrel/u,-e.motion.yrel/u);}movedAt=now_ns();if(down&&!boxDown){float x,y;evpos(e.motion.x,e.motion.y,x,y);tp(c,1,x,y);}if(boxDown){evpos(e.motion.x,e.motion.y,boxB[0],boxB[1]);if(!boxing&&fabsf(boxB[0]-boxA[0])+fabsf(boxB[1]-boxA[1])>8){boxing=true;if(down){down=false;tp(c,4,boxA[0],boxA[1]);}}}break;
-    case SDL_MOUSEBUTTONUP:if(e.button.button==2)mid=false;if(e.button.button==1&&down&&!boxDown){down=false;float x,y;evpos(e.button.x,e.button.y,x,y);tp(c,3,x,y);}
+    case SDL_MOUSEBUTTONUP:if(e.button.button==2)mid=false;if(e.button.button==1&&down&&!boxDown){down=false;float x,y;evpos(e.button.x,e.button.y,x,y);if(PC){int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);if(on_clear(bx,by))choose_none();}tp(c,3,x,y);}
       if(e.button.button==1&&boxDown){boxDown=false;evpos(e.button.x,e.button.y,boxB[0],boxB[1]);if(boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}else if(down){down=false;float gx,gy;toGame(boxA[0],boxA[1],gx,gy);bool one=choose_at(c,gx,gy);if(!one)choose_none();if(one&&hero_chosen())tp(c,4,boxA[0],boxA[1]);else tp(c,3,boxA[0],boxA[1]);}boxing=false;}break;
     case SDL_KEYDOWN:if(PC&&!e.key.repeat&&(e.key.keysym.sym==SDLK_F11||(e.key.keysym.sym==SDLK_RETURN&&(e.key.keysym.mod&KMOD_ALT)))){bool fs=(SDL_GetWindowFlags(W)&SDL_WINDOW_FULLSCREEN)!=0;SDL_SetWindowFullscreen(W,fs?0:SDL_WINDOW_FULLSCREEN_DESKTOP);}if(PC&&!e.key.repeat&&e.key.keysym.sym==SDLK_F9){lockMouse=!lockMouse;ui_toast(lockMouse?"Mouse stays in the window (F9)":"Mouse can leave the window (F9)");}if(PC&&!e.key.repeat&&!(e.key.keysym.mod&(KMOD_CTRL|KMOD_ALT|KMOD_GUI)))key(c,e.key.keysym.sym,true);if(e.key.keysym.sym==SDLK_F10&&!e.key.repeat){int w,h;SDL_GetWindowSize(W,&w,&h);SDL_SetWindowSize(W,h,w);}break;
 #if defined(__ANDROID__)||defined(IOS)

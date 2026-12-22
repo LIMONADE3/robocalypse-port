@@ -20,10 +20,10 @@ PC controls in a mission:
 |---|---|
 | W A S D or arrow keys | move the camera |
 | drag with the middle mouse button | move the camera |
-| drag a box with the left mouse button | choose your fighting robots inside it (builders and heroes are left out); chosen robots get a green ring on the ground |
+| drag a box with the left mouse button | choose your fighting robots and heroes inside it (builders are left out); they get a green ring on the ground. The X at the right edge or Escape lets them go |
 | click one of your robots | choose just that one; its card with its health shows at the top right. A click anywhere else works as before |
 | right click | send the chosen robots there (they attack enemies they meet). With only a hero chosen, move the hero |
-| (sent robots) | they stay where they were sent until you put down an Action or Defend flag, then they go back to their squad. Medics only walk there and then go back to healing; sent at an enemy, they go back to healing at once |
+| (sent robots) | they stay where they were sent until you put down an Action or Defend flag, then they go back to their squad. Medics only walk there and then go back to healing; sent at an enemy, they go back to healing at once. Sergeant Payne's group always moves as a whole |
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
 | F9 | let the mouse leave the window / keep it inside |
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
