@@ -24,13 +24,13 @@ PC controls in a mission:
 | ~ | select all fighting robots and heroes |
 | drag a box with the left mouse button | choose your fighting robots and heroes inside it (builders are left out); they get a green ring on the ground. The X at the right edge or Escape lets them go |
 | click one of your robots | choose just that one; its card with its health shows at the top right. A click anywhere else works as before |
-| right click | send the chosen robots there (they attack enemies they meet). With only a hero chosen, move the hero |
-| (sent robots) | they stay where they were sent until you put down an Action or Defend flag, then they go back to their squad. Medics hold their place too and heal the wounded around it; sent at an enemy, they stay a little behind the others. Sergeant Payne's group always moves as a whole |
+| right click | send the chosen robots there. They walk without fighting and shoot again once they have arrived. On an enemy robot or building: attack it. With only a hero chosen, move the hero |
+| (sent robots) | they stay where they were sent until you put down an Action or Defend flag, then they go back to their squad. Medics hold their place too and heal the wounded around it; sent at an enemy, they stay a little behind the others. |
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
 | F9 | let the mouse leave the window / keep it inside |
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
 | Z, X, C | nothing chosen: Action (attack) flag, Defend flag, then click where; clear flags |
-| Z, X, C, V, B, N | a building chosen: order the first, second ... unit or hero at once (each button shows its letter). An empty pad: show that building, press again to build it. A hero chosen: use its abilities |
+| Z, X, C, V, B, N | a building chosen: order the first, second ... unit or hero at once (each button shows its letter). An empty pad: show that building, press again to build it. A hero chosen: use its abilities. A group with heroes in it: the abilities of all of them, hero after hero; anvil and fake flag then wait for a click on the ground |
 | 1, 2 | choose your first / second hero, in the order they were made |
 | H | go to the headquarters and choose it |
 | Esc | press the X at the right edge while there is one, otherwise the pause menu, and back |
@@ -54,7 +54,18 @@ Install the APK, import the .ipa and music.pak on the first screen, tap Play.
 | pinch with two fingers | zoom |
 | tap two points at the same time | choose the fighting robots and heroes in the box between your fingers |
 | tap the red "attack" button, then the ground | attack move: they fight everything on the way |
-| tap the ground or an enemy with robots chosen | send them there; they stay chosen until you tap the X |
+| tap the ground or an enemy with robots chosen | send them there (they don't fight on the way, only once they are there); they stay chosen until you tap the X |
+| ability buttons at the bottom | with heroes among the chosen robots: what each of them can do |
+
+## The two leaders
+There are no squads any more (in the campaign neither). "Near" is one and a half times the reach of Warlord's Demoralize.
+
+| Button | What it does |
+|---|---|
+| Payne, fist (War Cry) | 1 more damage for him and the 4 nearest soldiers or heavies, 10 seconds |
+| Payne, heart | needs a full energy bar and uses all of it: 15 HP for him and for the 4 weakest robots near him |
+| Warlord, lightning bolt | 40 energy: he and the 4 nearest robots walk 50% faster for 10 seconds |
+| Warlord, thumb down | Demoralize, as before |
 
 ## Videos
 The campaign's videos play with their sound and speech bubbles. A second tap, or Escape on a PC, skips one. They are read from your own

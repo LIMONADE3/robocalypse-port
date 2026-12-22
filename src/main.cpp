@@ -83,7 +83,7 @@ static void tp(CPU*c,int ph,float x,float y){int w,h;winsize(&w,&h);static bool 
 static std::map<int,bool> keys;static bool mid=false;
 static void release(){keys.clear();mid=false;}
 static const char*cmd(int k){return k==hk(HK_ACTION)?"Action":k==hk(HK_DEFEND)?"Defend":k==hk(HK_CLEAR)?"ClearAll":nullptr;}
-bool attack_can(CPU*);void attack_arm(CPU*,bool);bool attack_armed(CPU*);bool attack_spot(CPU*,float*);bool attack_send(CPU*,float,float);void choose_all(CPU*);bool options_spot(float*);void ui_hotkeys();bool ui_capture(int);
+struct AbleView{float r[4];int icon,look;bool own;};void able_views(CPU*,std::vector<AbleView>&);bool able_press(CPU*,int);bool attack_lit();std::vector<uint8_t> able_icon(int,int,int);bool attack_can(CPU*);void attack_arm(CPU*,bool);bool attack_armed(CPU*);bool attack_spot(CPU*,float*);bool attack_send(CPU*,float,float);void choose_all(CPU*);bool options_spot(float*);void ui_hotkeys();bool ui_capture(int);
 static float units(float&x,float&y){int w,h;winsize(&w,&h);float s;gl_fit(w,h,ori,x,y,s);return s;}
 // On fast screens the battlefield is drawn again between two of the game's own frames (60 per second), so that the camera moves
 // at the screen's rate. Everything else still advances 60 times per second.
@@ -107,7 +107,7 @@ static void camera(CPU*c){static uint64_t last=0;uint64_t n=now_ns();float dt=st
   float x=(float)on(hk(HK_RIGHT),SDLK_RIGHT)-(float)on(hk(HK_LEFT),SDLK_LEFT),y=(float)on(hk(HK_DOWN),SDLK_DOWN)-(float)on(hk(HK_UP),SDLK_UP);if(x&&y){x*=.7071f;y*=.7071f;}
   if(x||y)cam_move(c,x*380*dt,y*380*dt);}
 static void key(CPU*c,int k,bool dn){bool was=keys[k];keys[k]=dn;if(!dn||was)return;if(ui_capture(k)){keys[k]=false;return;}if(k>=SDLK_KP_1&&k<=SDLK_KP_0&&ui_key(k==SDLK_KP_0?'0':'1'+k-SDLK_KP_1))return;if(ui_key(k==SDLK_KP_PERIOD?'.':k==SDLK_KP_ENTER?13:k))return;if(k==SDLK_ESCAPE){if(!ui_back()&&!key_close(c))pause_key(c);return;}if(ui_active()||!cam_ready(c))return;
-  for(int i=0;i<6;i++)if(k==hk(HK_SLOT+i)&&key_offer(c,i))return;if(k==hk(HK_ATTACK))attack_arm(c,!attack_armed(c));else if(k==hk(HK_ALL))choose_all(c);else if(k==hk(HK_HERO1)||k==hk(HK_HERO2))key_hero(c,k==hk(HK_HERO2));else if(k==hk(HK_HQ))key_hq(c);else if(cmd(k))cmd_press(c,cmd(k));}
+  for(int i=0;i<6;i++)if(k==hk(HK_SLOT+i)&&key_offer(c,i))return;if(k==hk(HK_ATTACK))attack_arm(c,!attack_lit());else if(k==hk(HK_ALL))choose_all(c);else if(k==hk(HK_HERO1)||k==hk(HK_HERO2))key_hero(c,k==hk(HK_HERO2));else if(k==hk(HK_HQ))key_hq(c);else if(cmd(k))cmd_press(c,cmd(k));}
 static void wheel(CPU*c,float d,float mx,float my){if(!cam_ready(c)||!d)return;float x0,y0,s=units(x0,y0),z=g_zoom_want;g_zoom_want=std::min(2.2f,std::max(.7f,z*powf(.88f,d)));
   // keep the spot under the pointer where it is
   int w,h;winsize(&w,&h);bool land=ori<2;float gx=(mx-x0)/s,gy=(my-y0)/s;float cx=(land?g_lh:g_lw)/2.f,cy=(land?g_lw:g_lh)/2.f;
@@ -141,7 +141,7 @@ void key_labels(CPU*,std::vector<std::pair<std::string,std::array<float,4>>>&);s
 static std::vector<std::pair<std::string,std::array<float,4>>> labels;
 // ---- PC: left button drags a box around robots (a click still taps), the right button sends them, or the chosen hero
 void chosen_x(CPU*);bool on_clear(float,float);bool field_free(CPU*,float,float);bool choose_at(CPU*,float,float);bool hero_chosen();void choose_box(CPU*,float,float,float,float);void choose_none();bool send_chosen(CPU*,float,float);void chosen_marks(CPU*,std::vector<float>&);
-static bool boxDown=false,boxing=false;static float boxA[2],boxB[2],tapAt[2];static uint64_t tapUp=0;static std::vector<float> marks;
+static bool boxDown=false,boxing=false;static float boxA[2],boxB[2],tapAt[2];static uint64_t tapUp=0;static std::vector<float> marks,signs;void hero_signs(CPU*,std::vector<float>&);bool ui_picture(int,int,int,int,int,int,int,std::vector<uint8_t>&);
 static bool onField(CPU*c,float x,float y){int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);return field_free(c,bx,by);}
 static void toGame(float x,float y,float&gx,float&gy){int w,h;winsize(&w,&h);float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);gx=(x-x0)/u;gy=(y-y0)/u;}
 static void tap(CPU*c,float x,float y){tp(c,0,x,y);tapAt[0]=x;tapAt[1]=y;tapUp=now_ns()+50000000ull;}
@@ -169,7 +169,7 @@ static void gesture(CPU*c){if(gest==G_NONE||gest==G_DONE||fingers.size()!=2)retu
   float cx,cy,W,H,z;if(!field_view(cx,cy,W,H,z))return;float to=std::max(.7f,std::min(std::min(2.2f,g_zoom_max),gz0*gd0/d)),ax,ay,bx,by;toGame(gpx,gpy,ax,ay);toGame(x,y,bx,by);
   zoom_now(c,to);cam_move(c,((ax-W/2)*z-(bx-W/2)*to)/to,((ay-H/2)*z-(by-H/2)*to)/to);gpx=x;gpy=y;}
 static bool atkDown=false;
-bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}chosen_x(c);chosen_marks(c,marks);if(PC)key_labels(c,labels);
+bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}chosen_x(c);chosen_marks(c,marks);hero_signs(c,signs);if(PC)key_labels(c,labels);
 #ifdef ROBO_TEST
   if(getenv("HOTLOG")){std::string q;for(auto&l:labels){char z[40];snprintf(z,40," %s@%.0f,%.0f",l.first.c_str(),l.second[0],l.second[1]);q+=z;}logf_("STATE cursor %d keys%s",cursorKind,q.c_str());}
 #endif
@@ -191,7 +191,7 @@ bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&
       if(PC&&e.button.button==3&&attack_armed(c)){attack_arm(c,false);break;}if(PC&&e.button.button==2)mid=true;if(e.button.button==1&&!down&&!boxDown){float x,y;evpos(e.button.x,e.button.y,x,y);if(PC&&!tapUp&&onField(c,x,y)){boxDown=true;boxing=false;boxA[0]=boxB[0]=x;boxA[1]=boxB[1]=y;}down=true;if(!PC){downX=x;downY=y;downField=onField(c,x,y);}tp(c,0,x,y);}
       if(PC&&e.button.button==3&&!down&&!boxDown&&!tapUp){float x,y,gx,gy;evpos(e.button.x,e.button.y,x,y);toGame(x,y,gx,gy);if(!send_chosen(c,gx,gy)&&hero_chosen()&&onField(c,x,y))tap(c,x,y);}break;
     case SDL_MOUSEMOTION:if(mid){float x,y,u=units(x,y);cam_move(c,-e.motion.xrel/u,-e.motion.yrel/u);}movedAt=now_ns();if(down&&!boxDown){float x,y;evpos(e.motion.x,e.motion.y,x,y);tp(c,1,x,y);}if(boxDown){evpos(e.motion.x,e.motion.y,boxB[0],boxB[1]);if(!boxing&&fabsf(boxB[0]-boxA[0])+fabsf(boxB[1]-boxA[1])>8){boxing=true;if(down){down=false;tp(c,4,boxA[0],boxA[1]);}}}break;
-    case SDL_MOUSEBUTTONUP:if(e.button.button==1&&(extraDown||atkDown)){float x,y;evpos(e.button.x,e.button.y,x,y);if(extraDown&&extraAt(c,x,y)==extraDown){if(extraDown==1)attack_arm(c,!attack_armed(c));else ui_hotkeys();}extraDown=0;atkDown=false;break;}if(e.button.button==2)mid=false;if(e.button.button==1&&down&&!boxDown){down=false;float x,y;evpos(e.button.x,e.button.y,x,y);{int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);if(on_clear(bx,by))choose_none();}
+    case SDL_MOUSEBUTTONUP:if(e.button.button==1&&(extraDown||atkDown)){float x,y;evpos(e.button.x,e.button.y,x,y);if(extraDown&&extraAt(c,x,y)==extraDown){if(extraDown>=10)able_press(c,extraDown-10);else if(extraDown==1)attack_arm(c,!attack_lit());else ui_hotkeys();}extraDown=0;atkDown=false;break;}if(e.button.button==2)mid=false;if(e.button.button==1&&down&&!boxDown){down=false;float x,y;evpos(e.button.x,e.button.y,x,y);{int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);if(on_clear(bx,by))choose_none();}
         // phones: with robots chosen, a tap on the field sends them there (a drag still moves the camera)
         float gx,gy,x0,y0;toGame(x,y,gx,gy);if(!PC&&downField&&hypotf(x-downX,y-downY)<10*units(x0,y0)&&(attack_armed(c)?attack_send(c,gx,gy):send_chosen(c,gx,gy)))tp(c,4,x,y);else tp(c,3,x,y);}
       if(e.button.button==1&&boxDown){boxDown=false;evpos(e.button.x,e.button.y,boxB[0],boxB[1]);if(boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}else if(down){down=false;float gx,gy;toGame(boxA[0],boxA[1],gx,gy);bool one=choose_at(c,gx,gy);if(!one)choose_none();if(one&&hero_chosen())tp(c,4,boxA[0],boxA[1]);else tp(c,3,boxA[0],boxA[1]);}boxing=false;}break;
@@ -223,6 +223,9 @@ bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&
   return !quit;}
 void plat_present(){present(true);}
 // the box being dragged, and corners around every chosen robot
+// what a hero did for a robot, above its head: a heart or a lightning bolt (the pictures of the game's shop)
+static void drawSigns(int w,int h){if(signs.size()<4||ui_active()||movie_on())return;float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);const float z=signs.back();static const int at[2][4]={{1,3,32,29},{5,39,25,36}};static std::vector<uint8_t> pic[2];static bool up[2];
+  for(size_t i=0;i+3<signs.size();i+=3){const int k=(int)signs[i]-1;const int*a=at[k];if(pic[k].empty()&&!ui_picture(90,a[0],a[1],a[2],a[3],a[2]*2,a[3]*2,pic[k]))return;const float hh=6.5f/z*u,hw=hh*a[2]/a[3],X=x0+signs[i+1]*u,Y=y0+(signs[i+2]-42/z)*u;if(X<0||Y<0||X>w||Y>h)continue;gl_overlay(pic[k].data(),a[2]*2,a[3]*2,!up[k],(X-hw)/w,(Y-hh)/h,(X+hw)/w,(Y+hh)/h,33+k);up[k]=true;}}
 static void drawChosen(int w,int h){if(marks.empty()&&!boxing)return;static std::vector<uint8_t> px(4,0);px={90,255,90,230};static bool up2=false;float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);
   float t=std::max(1.f,(float)w/1200);auto line=[&](float a,float b,float c2,float d){gl_overlay(px.data(),1,1,!up2,a/w,b/h,c2/w,d/h,3);up2=true;};
   // the ring is drawn as pixel art, 32 x 16 game pixels, each blown up 4 times, with a dark rim like the game's own marks
@@ -236,11 +239,13 @@ static void drawChosen(int w,int h){if(marks.empty()&&!boxing)return;static std:
 static bool toWin(const float*r,float*o){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);float cx=w/2.f,cy=h/2.f,a0,b0,a1,b1,a2,b2;gl_map(w,h,ori,cx,cy,a0,b0);gl_map(w,h,ori,cx+50,cy,a1,b1);gl_map(w,h,ori,cx,cy+50,a2,b2);float m00=(a1-a0)/50,m10=(b1-b0)/50,m01=(a2-a0)/50,m11=(b2-b0)/50,det=m00*m11-m01*m10;if(fabsf(det)<1e-6f)return false;
   o[0]=o[1]=1e9f;o[2]=o[3]=-1e9f;for(int i=0;i<2;i++){float dx=r[i*2]-a0,dy=r[i*2+1]-b0,x=cx+(m11*dx-m01*dy)/det,y=cy+(-m10*dx+m00*dy)/det;o[0]=std::min(o[0],x);o[1]=std::min(o[1],y);o[2]=std::max(o[2],x);o[3]=std::max(o[3],y);}return true;}
 // our own buttons on the game's screens: 1 attack move, 2 hotkeys (in the options)
-std::vector<uint8_t> attack_icon(int,bool);std::vector<uint8_t> button_picture(const std::string&,int,int,float,bool);static float extra_[3][4];static bool extraOn[3];
-static void drawExtras(int w,int h){extraOn[1]=extraOn[2]=false;if(ui_active()||movie_on())return;CPU*c=theCpu;if(!c)return;float r[4];
-  if(attack_spot(c,r)&&toWin(r,extra_[1])){float*o=extra_[1];extraOn[1]=true;const int px=std::max(16,(int)lrintf(std::max(o[2]-o[0],o[3]-o[1])));const bool on=attack_armed(c)||extraDown==1;static int was=0;static bool lit=false;static std::vector<uint8_t> b;const bool fresh=px!=was||on!=lit;if(fresh){b=attack_icon(px,on);was=px;lit=on;}gl_overlay(b.data(),px,px,fresh,o[0]/w,o[1]/h,(o[0]+px)/w,(o[1]+px)/h,16);}
+std::vector<uint8_t> attack_icon(int,bool);std::vector<uint8_t> button_picture(const std::string&,int,int,float,bool);static float extra_[3][4];static bool extraOn[3];static std::vector<std::array<float,5>> ableAt;
+static void drawExtras(int w,int h){ableAt.clear();extraOn[1]=extraOn[2]=false;if(ui_active()||movie_on())return;CPU*c=theCpu;if(!c)return;float r[4];
+  if(attack_spot(c,r)&&toWin(r,extra_[1])){float*o=extra_[1];extraOn[1]=true;const int px=std::max(16,(int)lrintf(std::max(o[2]-o[0],o[3]-o[1])));const bool on=attack_lit()||extraDown==1;static int was=0;static bool lit=false;static std::vector<uint8_t> b;const bool fresh=px!=was||on!=lit;if(fresh){b=attack_icon(px,on);was=px;lit=on;}gl_overlay(b.data(),px,px,fresh,o[0]/w,o[1]/h,(o[0]+px)/w,(o[1]+px)/h,16);}
+  {static std::vector<AbleView> av;able_views(c,av);int i=0;for(auto&a:av){float o[4];if(i>=8||!toWin(a.r,o)){i++;continue;}const int px=std::max(16,(int)lrintf(std::min(o[2]-o[0],o[3]-o[1]))),look=a.look==0&&extraDown==10+i?1:a.look;static int was[8];static std::vector<uint8_t> pic[8];const int key=px*64+a.icon*4+look;const bool fresh=was[i]!=key;if(fresh){was[i]=key;pic[i]=able_icon(a.icon,look,px);}
+    const float X=floorf((o[0]+o[2]-px)/2+.5f),Y=floorf((o[1]+o[3]-px)/2+.5f);gl_overlay(pic[i].data(),px,px,fresh,X/w,Y/h,(X+px)/w,(Y+px)/h,24+i);if(!a.own)ableAt.push_back({o[0],o[1],o[2],o[3],(float)i});i++;}}
   if(options_spot(r)&&toWin(r,extra_[2])){float*o=extra_[2];extraOn[2]=true;const int pw=std::max(8,(int)lrintf(o[2]-o[0])),ph=std::max(8,(int)lrintf(o[3]-o[1]));static int a=0,d=0;static bool lit=false;static std::vector<uint8_t> b;const bool on=extraDown==2,fresh=pw!=a||ph!=d||on!=lit;if(fresh){b=button_picture("Hotkeys",pw,ph,ph/34.f,on);a=pw;d=ph;lit=on;}gl_overlay(b.data(),pw,ph,fresh,o[0]/w,o[1]/h,o[2]/w,o[3]/h,17);}}
-static int extraAt(CPU*,float x,float y){int ww,wh,w,h;winsize(&ww,&wh);SDL_GL_GetDrawableSize(W,&w,&h);x*=(float)w/std::max(1,ww);y*=(float)h/std::max(1,wh);for(int i=1;i<3;i++)if(extraOn[i]&&x>=extra_[i][0]&&y>=extra_[i][1]&&x<extra_[i][2]&&y<extra_[i][3])return i;return 0;}
+static int extraAt(CPU*,float x,float y){int ww,wh,w,h;winsize(&ww,&wh);SDL_GL_GetDrawableSize(W,&w,&h);x*=(float)w/std::max(1,ww);y*=(float)h/std::max(1,wh);for(auto&a:ableAt)if(x>=a[0]&&y>=a[1]&&x<a[2]&&y<a[3])return 10+(int)a[4];for(int i=1;i<3;i++)if(extraOn[i]&&x>=extra_[i][0]&&y>=extra_[i][1]&&x<extra_[i][2]&&y<extra_[i][3])return i;return 0;}
 static void drawKeys(int w,int h){if(labels.empty())return;static std::map<std::string,int> slot;static std::map<std::string,int> made;static int ver=0;if(ver!=hk_version()){ver=hk_version();slot.clear();made.clear();}
   // game picture -> window: gl_map goes the other way, so take it at three points and turn the straight-line map round
   float cx=w/2.f,cy=h/2.f,a0,b0,a1,b1,a2,b2;gl_map(w,h,ori,cx,cy,a0,b0);gl_map(w,h,ori,cx+50,cy,a1,b1);gl_map(w,h,ori,cx,cy+50,a2,b2);float m00=(a1-a0)/50,m10=(b1-b0)/50,m01=(a2-a0)/50,m11=(b2-b0)/50,det=m00*m11-m01*m10;if(fabsf(det)<1e-6f)return;
@@ -251,7 +256,7 @@ static void drawKeys(int w,int h){if(labels.empty())return;static std::map<std::
     int k=slot[l.first];if(k>15)continue;bool fresh=made[l.first]!=px;std::vector<uint8_t> b;if(fresh){b=key_badge(l.first,px);made[l.first]=px;}static std::map<std::string,std::vector<uint8_t>> keep;if(fresh)keep[l.first]=b;
     float bx=R-px*.9f,by=T-px*.1f;gl_overlay(keep[l.first].data(),px,px,fresh,bx/w,by/h,(bx+px)/w,(by+px)/h,k);}}
 static bool moviePic=false;void plat_movie(){moviePic=true;present(false);moviePic=false;}
-static void present(bool fresh){int w,h;if(movie_on()&&!moviePic){gl_rebind();return;}SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);if(moviePic){movie_draw(w,h);if(g_subtitles)gl_quad(w,h,1,true);   /* always drawn for the same way of holding the phone */ui_draw(w,h);if(!shot.empty()){gl_dump(shot.c_str(),w,h);shot.clear();}SDL_GL_SwapWindow(W);shown=now_ns();gl_rebind();return;}ui_draw(w,h);if(fresh)hover_frame();drawChosen(w,h);drawExtras(w,h);if(PC)drawKeys(w,h);if(PC)drawPointer(w,h);
+static void present(bool fresh){int w,h;if(movie_on()&&!moviePic){gl_rebind();return;}SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);if(moviePic){movie_draw(w,h);if(g_subtitles)gl_quad(w,h,1,true);   /* always drawn for the same way of holding the phone */ui_draw(w,h);if(!shot.empty()){gl_dump(shot.c_str(),w,h);shot.clear();}SDL_GL_SwapWindow(W);shown=now_ns();gl_rebind();return;}ui_draw(w,h);if(fresh)hover_frame();drawChosen(w,h);drawSigns(w,h);drawExtras(w,h);if(PC)drawKeys(w,h);if(PC)drawPointer(w,h);
   if(!shot.empty()){gl_dump(shot.c_str(),w,h);logf_("shot %s",shot.c_str());shot.clear();}SDL_GL_SwapWindow(W);
 #ifdef ROBO_TEST
   if(getenv("ROBO_VSYNC")){uint64_t p=(uint64_t)(1e9/hz()),e=(now_ns()/p+1)*p;while(now_ns()<e){}}

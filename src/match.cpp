@@ -30,7 +30,7 @@ static void nonblock(SOCKET s){fcntl(s,F_SETFL,fcntl(s,F_GETFL)|O_NONBLOCK);}
 #endif
 extern std::vector<std::string> g_peers;extern std::string g_bind;extern uint8_t g_mac[6];
 namespace match{
-static const uint16_t PORT=28473;static const uint32_t MAGIC=0x424e4252;            // "RBNB": change when devices would no longer agree
+static const uint16_t PORT=28473;static const uint32_t MAGIC=0x434e4252;            // "RBNC": change when devices would no longer agree
 static const uint64_t MS=1000000ull,TURNNS=132812500ull;static const size_t MAXORDERS=30,AHEAD=23; // a turn is 4 steps of 136/4096 s
 enum{WHO=1,HERE,JOIN,FULL,LOBBY,COLOR,BYE,TURNS,STATUS};
 struct Out{std::vector<uint8_t> b;Out(int t){u32(MAGIC);u8(t);}void u8(uint32_t v){b.push_back((uint8_t)v);}void u32(uint32_t v){for(int i=0;i<4;i++)u8(v>>(8*i));}void str(const char*s,size_t n){for(size_t i=0;i<n;i++)u8(*s?(uint8_t)*s++:0);}void raw(const uint8_t*p,size_t n){b.insert(b.end(),p,p+n);}};

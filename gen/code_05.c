@@ -1786,7 +1786,8 @@ W32(r[0],r[3]);
 r[14]=0x368f0u;f_af464(c);
 {uint32_t t=r[13];r[13]+=8;r[7]=R32(t+0);}return;
 }
-void f_368fc(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_368fc(CPU*);
+void g_368fc(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-20;W32(t+0,r[4]);W32(t+4,r[5]);W32(t+8,r[6]);W32(t+12,r[7]);W32(t+16,r[14]);r[13]-=20;}
 r[7]=r[13]+0xcu;
 r[13]=r[13]-0xcu;
@@ -1889,6 +1890,7 @@ goto L_369a8;
 L_36a88: r[1]=0x0u;
 goto L_36a34;
 }
+void f_368fc(CPU*c){o_368fc(c);}
 void f_36a94(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-20;W32(t+0,r[4]);W32(t+4,r[5]);W32(t+8,r[6]);W32(t+12,r[7]);W32(t+16,r[14]);r[13]-=20;}
 r[7]=r[13]+0xcu;

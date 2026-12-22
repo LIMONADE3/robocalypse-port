@@ -211,6 +211,16 @@ std::vector<uint8_t> attack_icon(int px,bool on){static Img plate;if(!plate.w){c
   const float X=32,Y=23.8f;for(int y=0;y<px;y++)for(int x=0;x<px;x++){const float u=(x+.5f)/S-X,v=(y+.5f)/S-Y,r=hypotf(u,v),ring=fabsf(r-10.5f)-2.1f,cross=std::max(std::min(fabsf(u),fabsf(v))-1.7f,fabsf(r-12)-4.6f),d=std::min(std::min(ring,cross),r-2.7f);uint8_t*o=&cv[4*((size_t)y*px+x)];
       const float edge=std::min(1.f,std::max(0.f,.5f-(d-1.4f)*S)),fill=std::min(1.f,std::max(0.f,.5f-d*S));const float k[3]={12,12,14};put(o,k,edge);const float t=std::min(1.f,std::max(0.f,(v+16)/32));const float f[3]={255-65*t,(on?150:96)-70*t,(on?70:62)-46*t};put(o,f,fill);}
   text("attack",32,53.5f,.8f,1,on?0x80e0ff:0xffffff);std::vector<uint8_t> out=cv;cv=keepCv;cw=kw;ch=kh;S=kS;W=kW;H=kH;return out;}
+// A hero's ability button. icon 0-9: a column of the game's sheet; 10 a heart and 11 a lightning bolt from its shop, on the same plate.
+// look: 0 usual, 1 lit, 2 not now
+std::vector<uint8_t> able_icon(int icon,int look,int px){static Img plate;const Img&m=ui(1);static const int top[3]={0,47,96};
+  if(!plate.w&&m.w>=480&&m.h>=144){plate.w=plate.h=48;plate.p.assign(48*48*4,0);for(int y=0;y<48;y++)for(int x=0;x<48;x++){std::vector<std::array<int,4>> v;int al=0;for(int k:{3,9,4,5,8,0}){const uint8_t*q=&m.p[4*((size_t)(47+y)*m.w+48*k+x)];al=std::max(al,(int)q[3]);const int hi=std::max(q[0],std::max(q[1],q[2])),lo=std::min(q[0],std::min(q[1],q[2]));if(q[3]>200&&hi-lo<44&&hi>30&&hi<112&&q[2]+12>=q[0])v.push_back({hi+lo,q[0],q[1],q[2]});}
+        uint8_t*o=&plate.p[4*((size_t)y*48+x)];const float dx=fabsf(x-23.f)/22,dy=fabsf(y-25.f)/21;const bool in=dy<=1&&dx+dy*.45f<=1;if(!in&&(al<200||v.empty()))continue;if(v.empty()){const int n=(x*7+y*13)%9;o[0]=(uint8_t)(40+n);o[1]=(uint8_t)(62+n);o[2]=(uint8_t)(66+n);}else{std::sort(v.begin(),v.end());auto&q=v[v.size()/2];for(int k=0;k<3;k++)o[k]=(uint8_t)q[(size_t)k+1];}o[3]=255;}}
+  auto keepCv=cv;int kw=cw,kh=ch;float kS=S,kW=W,kH=H;cw=ch=px;S=px/48.f;W=H=48;cv.assign((size_t)px*px*4,0);
+  if(icon<10)pic(m,{48.f*icon,(float)top[look],48,48},{0,0,48,48});else{const Img&a=ui(90);const bool heal=icon==10;const float g=look==1?1.f:.93f;pic(plate,{0,0,48,48},{24-24*g,25-25*g,48*g,48*g},1,look==1?0xffffff:0xc0c8d8);
+    const float k=look==1?1.22f:1.08f,sw=heal?32.f:25.f,sh=heal?29.f:36.f;pic(a,{heal?1.f:5.f,heal?3.f:39.f,sw,sh},{23.5f-sw*k/2,24.5f-sh*k/2,sw*k,sh*k});
+    if(look==2)for(size_t i=0;i<cv.size();i+=4){const int y=(cv[i]*3+cv[i+1]*6+cv[i+2])/10;cv[i]=(uint8_t)(y*.75f+45);cv[i+1]=(uint8_t)(y*.72f+42);cv[i+2]=(uint8_t)(y*.8f+62);cv[i+3]=(uint8_t)(cv[i+3]*.62f);}}
+  std::vector<uint8_t> out=cv;cv=keepCv;cw=kw;ch=kh;S=kS;W=kW;H=kH;return out;}
 // one of our stone buttons as a picture, for the game's own screens
 std::vector<uint8_t> button_picture(const std::string&t,int pw,int ph,float scale,bool down){auto keepCv=cv;auto keepB=btns;int kw=cw,kh=ch,hh=held;float kS=S,kW=W,kH=H;cw=pw;ch=ph;S=scale;W=pw/scale;H=ph/scale;cv.assign((size_t)pw*ph*4,0);held=down?9999:-1;button(t,{0,0,W,H},9999);held=hh;std::vector<uint8_t> out=cv;cv=keepCv;btns=keepB;cw=kw;ch=kh;S=kS;W=kW;H=kH;return out;}
 // a key's letter for a button corner: a dark round-cornered square with the letter in the game's font. px: size in pixels

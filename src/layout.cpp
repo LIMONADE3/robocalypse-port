@@ -287,16 +287,43 @@ static void mark(CPU*c,int X,int Y,bool red){static uint32_t at=0;if(!at)at=gmal
 bool send_chosen(CPU*c,float wx,float wy){std::vector<uint32_t> v;for(uint32_t h:chosen)if(unit_of(c,h))v.push_back(h);chosen=v;float cx,cy,W,H,z;if(v.empty()||!field_view(cx,cy,W,H,z))return false;int X=(int)lrintf(cx+(wx-W/2)*z),Y=(int)lrintf(cy+(wy-H/2)*z);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return true;
   // an enemy there? Then it's an attack: the red mark instead of the green, and medics go back to healing
   uint32_t me=call(c,0x41c54,{}),w=cmd_world();bool foe=false;for(uint32_t u=call(c,0x52e7c,{w+700});u&&!foe;u=call(c,0x52ee8,{w+700,u})){int dx=(int)R32(u+0x58)-X,dy=(int)R32(u+0x5c)-12-Y;if(dx*dx+dy*dy<18*18&&call(c,0x49158,{R32(u+780),me})==1)foe=true;}
+  if(!foe)for(uint32_t b=call(c,0x3e1b0,{w+836});b&&!foe;b=call(c,0x3e1b8,{w+836,b})){const int dx=(int)R32(b+96)-X,dy=(int)R32(b+100)-Y;if(dx*dx+dy*dy<40*40&&call(c,0x49158,{R32(b+48),me})==1&&call(c,R32(R32(b)+0x10),{b,R32(unit_of(c,v[0])+0x2c)}))foe=true;}
   units_command(c,(uint32_t)(X>>4)<<16|(uint16_t)(Y>>4),v,foe);mark(c,X,Y,foe);return true;}
 // ---- attack move: a button next to Action, Defend and Clear (or a key), then a click on the ground
-static bool armed=false;static uint32_t heroUnit(CPU*);
+static int armed=0;   // 1: the attack, 2: a hero's ability
+static uint32_t heroUnit(CPU*);
 static std::vector<uint32_t> fighters(CPU*c){std::vector<uint32_t> v;for(uint32_t h:chosen)if(unit_of(c,h))v.push_back(h);if(v.empty()&&hero_chosen())if(uint32_t h=heroUnit(c))v.push_back(h);return v;}
 bool attack_can(CPU*c){return live()&&!R8(mission()+0x1292c)&&!paused()&&!talking(c)&&units_can_command()&&(!chosen.empty()||hero_chosen());}
-void attack_arm(CPU*c,bool on){armed=on&&attack_can(c);}bool attack_armed(CPU*c){if(armed&&!attack_can(c))armed=false;return armed;}
+void attack_arm(CPU*c,bool on){armed=on&&attack_can(c);}bool attack_lit(){return armed==1;}bool attack_armed(CPU*c){if(armed&&!attack_can(c))armed=0;return armed!=0;}
 // its place in the game's own picture: left of the Action button, as far as Defend is right of it
-bool attack_spot(CPU*c,float*r){if(!attack_can(c))return false;static float was[4],px=0,py=0;static bool land=false,have=false;const Hot*a=nullptr,*d=nullptr;for(auto&h:hot)if(h.win=="FlagButtons"){if(h.name=="Action")a=&h;if(h.name=="Defend")d=&h;}
+static float stepX=0,stepY=0;   // from one of those buttons to the next: which way "right" is, for the phone may be held either way round
+bool attack_spot(CPU*c,float*r){if(!attack_can(c))return false;static float was[4];float&px=stepX,&py=stepY;static bool land=false,have=false;const Hot*a=nullptr,*d=nullptr;for(auto&h:hot)if(h.win=="FlagButtons"){if(h.name=="Action")a=&h;if(h.name=="Defend")d=&h;}
   if(a&&d){px=d->x0-a->x0;py=d->y0-a->y0;was[0]=a->x0;was[1]=a->y0;was[2]=a->x1;was[3]=a->y1;have=true;land=landscape_;}if(!have||land!=landscape_)return false;for(int i=0;i<4;i++)r[i]=was[i]-(i&1?py:px);return true;}
-bool attack_send(CPU*c,float wx,float wy){std::vector<uint32_t> v=fighters(c);armed=false;float cx,cy,W,H,z;if(v.empty()||!field_view(cx,cy,W,H,z))return false;int X=(int)lrintf(cx+(wx-W/2)*z),Y=(int)lrintf(cy+(wy-H/2)*z);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return true;units_command(c,(uint32_t)(X>>4)<<16|(uint16_t)(Y>>4),v,2);mark(c,X,Y,true);return true;}
+// ---- what the heroes in a selection can do: the same buttons as when one of them is clicked on, hero after hero
+struct Able{uint32_t h;int idx,kind;};static Able aim{0,0,0};bool leader(CPU*,uint32_t);
+static std::vector<Able> ables(CPU*c){std::vector<Able> v;if(chosen.empty()||!attack_can(c))return v;static const std::vector<int> can[7]={{},{0,2},{3},{5,6},{0,8},{7},{5,4}};std::vector<std::pair<int,uint32_t>> hs;
+  for(uint32_t h:chosen){uint32_t u=unit_of(c,h);if(!u)continue;const int k=unit_kind(c,u);if(k>=1&&k<=6)hs.push_back({k,h});}std::sort(hs.begin(),hs.end());for(auto&p:hs)for(int i:can[p.first])if(v.size()<8)v.push_back({p.second,i,p.first});return v;}
+// where they are in the game's own picture, how they look (0 usual, 1 lit, 2 not now) and which picture they show:
+// a column of the game's sheet, or 10 heal, 11 speed. own: the button is the game's, we only paint it
+struct AbleView{float r[4];int icon,look;bool own;};
+static int pictureOf(CPU*c,int idx,int kind,uint32_t u){static const int col[]={-1,-1,1,6,0,-1,7,8,2};if(idx==0)return kind==1?10:11;if(idx==5)return u&&R8(R32(u+0x2c))?5:4;return col[idx];}
+void able_views(CPU*c,std::vector<AbleView>&out){out.clear();if(!live()||paused()||talking(c))return;
+  if(hero_chosen()){for(auto&h:hot)if(h.win=="HeroSelectedState"&&h.name=="FormSquad"){const uint32_t e=heroUnit(c),u=e?unit_of(c,e):0;if(!u||!leader(c,u))return;out.push_back({{h.x0,h.y0,h.x1,h.y1},pictureOf(c,0,unit_kind(c,u),u),call(c,0x5259c,{u,0})?0:2,true});return;}return;}
+  auto v=ables(c);float a[4];if(v.empty()||!attack_spot(c,a))return;
+  // along the bottom edge: left of the attack button if they fit there, otherwise a row higher, in the middle. Measured from the left and from the bottom as you see it
+  const bool l=landscape_,turned=l?stepY<0:stepX<0,low=l?a[0]<g_lw/2.f:a[1]<g_lh/2.f;const float width=l?(float)g_lh:(float)g_lw,deep=l?(float)g_lw:(float)g_lh,end=l?(turned?width-a[3]:a[1]):(turned?width-a[2]:a[0]),high=l?(low?a[2]:deep-a[0]):(low?a[3]:deep-a[1]);
+  const float left=l&&g_pc?place(1).w*place(1).s+10:4,right=end-6;int gaps=0;for(size_t i=1;i<v.size();i++)gaps+=v[i].h!=v[i-1].h;const float n=(float)v.size(),gap=8;
+  float size=std::min(48.f,(right-left-gap*(float)gaps)/n),x,up;if(size>=38){x=right-size*n-gap*(float)gaps;up=0;const float mid=width/2-(size*n+gap*(float)gaps)/2;if(mid<x)x=std::max(left,mid);}else{size=std::min(48.f,(width-8-gap*(float)gaps)/n);x=(width-size*n-gap*(float)gaps)/2;up=high+4;}
+  for(size_t i=0;i<v.size();i++){if(i&&v[i].h!=v[i-1].h)x+=gap;const uint32_t u=unit_of(c,v[i].h);AbleView w;const float t0=turned?width-x-size:x,d0=low?up:deep-up-size;const int T=l?1:0,D=l?0:1;w.r[T]=t0;w.r[T+2]=t0+size;w.r[D]=d0;w.r[D+2]=d0+size;
+    w.icon=pictureOf(c,v[i].idx,v[i].kind,u);w.own=false;w.look=armed==2&&aim.h==v[i].h&&aim.idx==v[i].idx?1:u&&call(c,0x5259c,{u,(uint32_t)v[i].idx})?0:2;out.push_back(w);x+=size;}}
+static void able_order(CPU*c,const Able&a,uint32_t pos,uint32_t building){static uint32_t b=0;if(!b)b=gmalloc(40);const uint32_t none=0xffffu|(uint32_t)R16(0x103b22)<<16;W32(b,14);W32(b+4,pos);W32(b+8,(uint32_t)a.idx);W32(b+12,none);W32(b+16,a.h);W32(b+20,building?building:none);W32(b+24,0);call(c,0x684f0,{14,b,24});}
+// the i-th of them: at once, or (anvil, false flag) with the next click on the ground
+bool able_press(CPU*c,int i){auto v=ables(c);if(v.empty())return false;if(i>=(int)v.size())return true;const Able&a=v[(size_t)i];const uint32_t u=unit_of(c,a.h);if(!u)return true;
+  if(!call(c,0x5259c,{u,(uint32_t)a.idx})){if(a.idx!=5)call(c,0x42250,{call(c,R32(R32(u)+0x3c),{u}),0x7e,0});return true;}
+  if(a.idx==4||a.idx==6){if(armed==2&&aim.h==a.h&&aim.idx==a.idx)armed=0;else{aim=a;armed=2;}return true;}armed=0;able_order(c,a,~0u,0);return true;}
+static bool able_send(CPU*c,int X,int Y){const uint32_t w=R32(0x103948)+836,me=call(c,0x41c54,{});uint32_t best=0;int bd=44*44;for(uint32_t b=call(c,0x3e1b0,{w});b;b=call(c,0x3e1b8,{w,b})){const int dx=(int)R32(b+96)-X,dy=(int)R32(b+100)-Y,d=dx*dx+dy*dy;if(d<bd&&call(c,0x49158,{R32(b+48),me})==1){bd=d;best=b;}}
+  uint32_t pos=(uint32_t)(X>>4)<<16|(uint16_t)(Y>>4),bh=0;if(best){static uint32_t t=0;if(!t)t=gmalloc(8);pos=call(c,0x3a75c,{best});call(c,0x3a54c,{t,best});bh=R32(t);}able_order(c,aim,pos,bh);mark(c,X,Y,true);return true;}
+bool attack_send(CPU*c,float wx,float wy){std::vector<uint32_t> v=fighters(c);const int what=armed;armed=0;float cx,cy,W,H,z;if(v.empty()||!field_view(cx,cy,W,H,z))return false;int X=(int)lrintf(cx+(wx-W/2)*z),Y=(int)lrintf(cy+(wy-H/2)*z);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return true;if(what==2)return able_send(c,X,Y);units_command(c,(uint32_t)(X>>4)<<16|(uint16_t)(Y>>4),v,2);mark(c,X,Y,true);return true;}
 // every fighting robot and hero there is, wherever they are
 void choose_all(CPU*c){if(!live()||paused()||talking(c)||!units_can_command()||!cmd_world())return;const uint32_t me=call(c,0x41c54,{}),w=cmd_world();static uint32_t t=0;if(!t)t=gmalloc(8);std::vector<uint32_t> v;
   for(uint32_t u=call(c,0x52e7c,{w+700});u&&v.size()<300;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);if(!j||j==0xf7f3c)continue;call(c,0x4bf50,{t,u});v.push_back(R32(t));}
@@ -307,6 +334,10 @@ bool choose_at(CPU*c,float wx,float wy){float cx,cy,W,H,z;if(!field_view(cx,cy,W
   if(!best)return false;static uint32_t t=0;if(!t)t=gmalloc(8);call(c,0x4bf50,{t,best});chosen={R32(t)};whole_group(c);return true;}
 // where the chosen ones are now, in window game units
 void chosen_marks(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(chosen.empty()||!field_view(cx,cy,W,H,z)){if(!live())chosen.clear();return;}if(paused())return;for(uint32_t h:chosen){uint32_t u=unit_of(c,h);if(!u)continue;out.push_back(W/2+((int)R32(u+0x58)-cx)/z);out.push_back(H/2+((int)R32(u+0x5c)-cy)/z);}out.push_back(z);}
+// own robots that a hero has just healed (1) or made fast (2): what, x, y in window game units; the zoom at the end
+int hero_sign(CPU*,uint32_t);
+void hero_signs(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(!live()||paused()||!cmd_world()||!field_view(cx,cy,W,H,z))return;const uint32_t w=cmd_world(),me=call(c,0x41c54,{});
+  for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;const int k=hero_sign(c,u);if(!k)continue;out.push_back((float)k);out.push_back(W/2+((int)R32(u+0x58)-cx)/z);out.push_back(H/2+((int)R32(u+0x5c)-cy)/z);}if(!out.empty())out.push_back(z);}
 // The X at the right edge belongs to the game, which shows it while it has something chosen itself. Show it for our choice too
 static uint32_t clearEl(){uint32_t st=R32(mission()+0x12a68),ui=st?R32(st+0x30):0;if(!ui)return 0;uint32_t head=R32(ui+0x2d70);int k=0;if(head)for(uint32_t n=R32(head);n&&n!=head&&k<80;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e||!R32(e+0x28)||strcmp(gs(R32(e+0x28)),"Clear"))continue;Win*w=winof(R32(e+0x30));if(w&&w->name=="MissionMap")return e;}return 0;}
 void chosen_x(CPU*c){static uint32_t ours=0,state=0;if(!live()){ours=0;return;}for(size_t i=0;i<chosen.size();)if(unit_of(c,chosen[i]))i++;else chosen.erase(chosen.begin()+(long)i);
@@ -336,7 +367,7 @@ static std::vector<const Hot*> offers(std::string&win){std::vector<const Hot*> v
 // The key goes straight to the menu's own button code, the same call a finger's release makes, so nothing waits for animations
 // and quick presses can't trip over each other. Units are ordered at once; a building is shown first and made on the second press.
 static bool tapEl(CPU*c,uint32_t el){uint32_t st=R32(mission()+0x12a68);if(!st||!el)return false;call(c,R32(R32(st)+8),{st,R32(st+0x30),el});return true;}
-bool key_offer(CPU*c,int k){if(!live()||paused()||talking(c))return false;std::string win;auto v=offers(win);if(win.empty())return false;if(k>=(int)v.size())return true;std::string n=v[(size_t)k]->name;
+bool key_offer(CPU*c,int k){if(!live()||paused()||talking(c))return false;if(able_press(c,k))return true;std::string win;auto v=offers(win);if(win.empty())return false;if(k>=(int)v.size())return true;std::string n=v[(size_t)k]->name;
   if(g_verbose){std::string all;for(auto*h:v)all+=" "+h->name;logf_("key %d in %s:%s",k,win.c_str(),all.c_str());}
   static std::string last;static uint64_t at=0;bool again=last==n&&now_ns()-at<4000000000ull;last=n;at=now_ns();tapEl(c,v[(size_t)k]->b);if(win=="HeroSelectedState")return true;
   if(win=="ConstrSlotState"&&!again)return true;
@@ -346,6 +377,7 @@ static std::vector<const Hot*> heroButtons();
 void key_labels(CPU*c,std::vector<std::pair<std::string,std::array<float,4>>>&out){out.clear();if(!g_pc||!live()||paused()||talking(c))return;std::string win;auto v=offers(win);
   for(size_t i=0;i<v.size()&&i<6;i++)out.push_back({hk_short(hk(HK_SLOT+(int)i)),{v[i]->x0,v[i]->y0,v[i]->x1,v[i]->y1}});
   auto hv=heroButtons();for(size_t i=0;i<hv.size()&&i<2;i++)out.push_back({hk_short(hk(HK_HERO1+(int)i)),{hv[i]->x0,hv[i]->y0,hv[i]->x1,hv[i]->y1}});
+  {std::vector<AbleView> av;able_views(c,av);for(size_t i=0;i<av.size()&&i<6;i++)if(!av[i].own)out.push_back({hk_short(hk(HK_SLOT+(int)i)),{av[i].r[0],av[i].r[1],av[i].r[2],av[i].r[3]}});}
   float r[4];if(attack_spot(c,r))out.push_back({hk_short(hk(HK_ATTACK)),{r[0],r[1],r[2],r[3]}});}
 // 1, 2: the heroes on the left edge, from top to bottom
 // The game lines the portraits up by kind of hero, not by when they came, so 1 and 2 follow the order they first appeared in
@@ -357,7 +389,7 @@ static std::vector<const Hot*> heroButtons(){std::vector<const Hot*> v;std::set<
   std::vector<const Hot*> o;for(auto&n:heroOrder)for(auto*h:v)if(n==h->name){o.push_back(h);break;}return o;}
 bool key_hero(CPU*c,int k){if(!live()||paused()||talking(c))return false;auto v=heroButtons();if(k<(int)v.size())chosen.clear();if(k<(int)v.size())press(v[(size_t)k]->name.c_str());return true;}
 // Escape: the X at the right edge, while there is one
-bool key_close(CPU*c){if(!live()||paused()||talking(c))return false;if(attack_armed(c)){armed=false;return true;}bool had=!chosen.empty();chosen.clear();if(!button("MissionMap","Clear"))return had;if(presses.empty())press("Clear");return true;}
+bool key_close(CPU*c){if(!live()||paused()||talking(c))return false;if(attack_armed(c)){armed=0;return true;}bool had=!chosen.empty();chosen.clear();if(!button("MissionMap","Clear"))return had;if(presses.empty())press("Clear");return true;}
 // H: look at the headquarters and choose it
 static uint32_t ownHQ(CPU*c){uint32_t w=R32(0x103948),me=w?call(c,0x41c54,{}):0;if(!w)return 0;w+=836;for(uint32_t b=call(c,0x3e1b0,{w});b;b=call(c,0x3e1b8,{w,b}))if(call(c,0x3a4f8,{b})==1&&R32(b+48)==me)return b;return 0;}
 bool key_hq(CPU*c){if(!live()||paused()||talking(c)||!presses.empty())return false;uint32_t b=ownHQ(c);if(!b)return false;call(c,0x58380,{mission()+52,R32(b+96),R32(b+100)});g_camx=g_camy=0;if(button("MissionMap","Clear"))press("Clear");press("@HQ");return true;}   // with a hero chosen, a tap on the HQ would only send him there
