@@ -13,6 +13,7 @@ static int flagKind=CUR_ACTION; // which flag the player is about to place
 bool g_pc=false;float g_panel=0.6f;static int hud(){return g_pc?0:160;}static int panelSize(){return (int)ceilf(168*g_panel);}
 // callers inside the world renderer only ask "could this be on screen?": answer for either orientation
 float g_zoom=1,g_zoom_want=1; // how much more of the battlefield is shown than on the phone (PC: mouse wheel)
+float g_zoom_max=9;            // this map's own limit
 static bool cull(CPU*c){uint32_t l=c->r[14];return (l>=0x3f8c0&&l<0x3faf0)||(l>=0x53240&&l<0x532d4);}
 // constructors that keep their own copy of the screen size: remember where, so a window resize can refresh them
 struct Copy{uint32_t w,h;};static std::map<uint32_t,Copy> copies;
@@ -84,7 +85,7 @@ OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up
   W32(o,x1+g_lw/2);W32(o+4,y1+g_lh/2);W32(o+8,x2+g_lw/2);W32(o+12,y2+g_lh/2);}
 // ---- battlefield. Its panel rectangle is in upright-phone space; contents are drawn upright and then turned about the
 // rectangle's centre. That only lines up when the rectangle is square, so in landscape draw with the turned rectangle.
-static bool landscape_=true;static bool landscape(CPU*c){int o=(int)call(c,0xe99c0,{0x112218});return landscape_=o<2;}
+static bool landscape_=true;static int orient_=0;static bool landscape(CPU*c){int o=(int)call(c,0xe99c0,{0x112218});orient_=o;return landscape_=o<2;}
 static void turned(uint32_t p,int*r){int w=r[2]-r[0],h=r[3]-r[1],cx2=r[0]+r[2],cy2=r[1]+r[3];W32(p,(cx2-h)/2);W32(p+4,(cy2-w)/2);W32(p+8,(cx2-h)/2+h);W32(p+12,(cy2-w)/2+w);}
 extern "C" void g_71f00(CPU*);
 void gl_fill(int x,int y,int w,int h,uint32_t rgb);
@@ -107,10 +108,10 @@ OVERRIDE(5823c){uint32_t v=A0+108;int w,h;lastField=now_ns();
   if(g_zoom!=g_zoom_want){g_zoom+=(g_zoom_want-g_zoom)*(1-powf(.7f,zd));if(fabsf(g_zoom-g_zoom_want)<.004f)g_zoom=g_zoom_want;}
   // PC: let the camera go a little past the map's edges, so that things in the corners are easy to click and not stuck under a panel
   static uint32_t lv=0;static int pad[4];bool land=landscape(c);{bool ours=lv==v;for(int i=0;i<4&&ours;i++)ours=S32(v+16+4*i)==pad[i];if(!ours){for(int i=0;i<4;i++)lim[i]=S32(v+16+4*i);if(g_new.on&&g_new.cellsW>0){lim[2]=std::min(lim[2],lim[0]+g_new.cellsW*16);lim[3]=std::min(lim[3],lim[1]+g_new.cellsH*16);}}  /* the game rounds a map up to whole blocks of ground; past the made map it is only black */lv=v;}
-  fieldSize(c,w,h,false);{int ps=g_pc?panelSize():0;float mx=g_pc?ps+16.f:0,my=g_pc?(land?64.f:ps+16.f):0;float m=std::min((lim[2]-lim[0])/(w-mx),(lim[3]-lim[1])/(h-my/2));if(g_zoom>1&&m>0&&g_zoom>m)g_zoom=std::max(1.f,m); // never past the edges of the map
+  fieldSize(c,w,h,false);{int ps=g_pc?panelSize():0;float mx=g_pc?ps+16.f:0,my=g_pc?(land?64.f:ps+16.f):0;float m=std::min((lim[2]-lim[0])/(w-mx),(lim[3]-lim[1])/(h-my/2));g_zoom_max=m>0?std::max(1.f,m):9;if(g_zoom>g_zoom_max)g_zoom=g_zoom_max; // never past the edges of the map
     int qx=(int)ceilf(mx*g_zoom),qy=(int)ceilf(my*g_zoom);pad[0]=lim[0]-qx;pad[1]=lim[1]-qy;pad[2]=lim[2]+qx;pad[3]=lim[3]+qy;for(int i=0;i<4;i++)W32(v+16+4*i,pad[i]);}
   fieldSize(c,w,h);int r[8];for(int i=0;i<8;i++)r[i]=S32(v+4*i);
-  if(r[2]>r[0]&&r[6]>r[4]&&(r[2]-r[0]!=w||r[3]-r[1]!=h)){for(int k=0;k<2;k++){int n=k?h:w,a=(r[k]+r[2+k]-n)/2;if(a+n>r[6+k])a=r[6+k]-n;if(a<r[4+k])a=r[4+k];if(n>r[6+k]-r[4+k])a=r[4+k]-(n-(r[6+k]-r[4+k]))/2;W32(v+4*k,a);W32(v+8+4*k,a+n);}}
+  if(r[2]>r[0]&&r[6]>r[4]&&(r[2]-r[0]!=w||r[3]-r[1]!=h||(!g_pc&&(r[0]<r[4]||r[1]<r[5]||r[2]>r[6]||r[3]>r[7])))){for(int k=0;k<2;k++){int n=k?h:w,a=(r[k]+r[2+k]-n)/2;if(a+n>r[6+k])a=r[6+k]-n;if(a<r[4+k])a=r[4+k];if(n>r[6+k]-r[4+k])a=r[4+k]-(n-(r[6+k]-r[4+k]))/2;W32(v+4*k,a);W32(v+8+4*k,a+n);}}
   g_5823c(c);}
 // first look at the battlefield: centre it using the size it is really shown at
 extern "C" void g_584a4(CPU*);
@@ -156,7 +157,7 @@ float g_camx=0,g_camy=0;
 // Bubbles keep their size compared with the characters: they grow and shrink with the battlefield around the tip of their tail.
 // At the zoom a game starts with they are as large as they always were.
 static float bubX=0,bubY=0,bubOx=0,bubOy=0;extern float g_bubble;float g_bubble=1.3f;void gl_about(float x,float y,float fx,float fy,float s);void gl_about_end();
-extern "C" void g_bf70c(CPU*);OVERRIDE(bf70c){if(!g_pc||!R8(A0+4)||R8(A0+5)){g_bf70c(c);return;}float s=g_bubble>0?g_bubble/g_zoom:1;gl_about(bubOx,bubOy,bubX,bubY,s);g_bf70c(c);gl_about_end();}
+extern "C" void g_bf70c(CPU*);OVERRIDE(bf70c){if((!g_pc&&g_zoom==1)||!R8(A0+4)||R8(A0+5)){g_bf70c(c);return;}float s=!g_pc?1/g_zoom:g_bubble>0?g_bubble/g_zoom:1;gl_about(bubOx,bubOy,bubX,bubY,s);g_bf70c(c);gl_about_end();}
 // speech bubble: the game gives its place measured from the top left of the visible map. Shrink with the zoom, and in
 // landscape add the same correction the panel's other contents get (see bcf4c).
 extern "C" void g_bf650(CPU*);
@@ -172,6 +173,8 @@ bool cam_ready(CPU*c){return live()&&!talking(c)&&!(g_pc&&paused());} // not beh
 // the part of the camera's place smaller than a map unit; gl.cpp shifts the finished picture by it
 void cam_move(CPU*c,float dx,float dy){float&rx=g_camx,&ry=g_camy;uint32_t m=mission();if(!m||!live()||speech())return;float x=dx*g_zoom+rx,y=dy*g_zoom+ry;int ix=(int)x,iy=(int)y;rx=x-ix;ry=y-iy;if(!ix&&!iy)return;
   uint32_t v=m+160;int w=S32(v+8)-S32(v),h=S32(v+12)-S32(v+4);int X=S32(v)+w/2+ix,Y=S32(v+4)+h/2+iy;call(c,0x58380,{m+52,(uint32_t)X,(uint32_t)Y});if(S32(v)+w/2!=X)rx=0;if(S32(v+4)+h/2!=Y)ry=0;} // stopped at the edge
+// zoom at once, about the middle: the view gets its new size first, so that a move after it is stopped at the right edge
+void zoom_now(CPU*c,float z){if(!live())return;g_zoom=g_zoom_want=z;uint32_t v=mission()+160;int w,h;fieldSize(c,w,h);int x=(S32(v)+S32(v+8)-w)/2,y=(S32(v+4)+S32(v+12)-h)/2;W32(v,x);W32(v+4,y);W32(v+8,x+w);W32(v+12,y+h);}
 // the tutorial's framed picture is smaller than a wide battlefield, but a tap anywhere should still continue
 void dialog_touch(float&x,float&y){uint32_t l=speech();if(!l||y<hud()||R32(l+12)!=2)return;float cx=g_lw/2.f,cy=(hud()+g_lh)/2.f;if(g_pc&&landscape_)cy=std::min(cy,g_lh-panelSize()-160.f);x=std::min(std::max(x,cx-150),cx+150);y=std::min(std::max(y,cy-150),cy+150);}
 // buttons of the panel that is open now: "Action", "Defend", "ClearAll"
@@ -226,7 +229,7 @@ struct Hot{float x0,y0,x1,y1;uint32_t b,top;std::string name,win;bool mission;};
 // On fast screens the field is drawn again between two of the game's frames. The game shows the last picture and then draws the next,
 // an extra one is drawn and then shown: counting its buttons too gave a list with everything twice, then an empty one
 bool g_extra=false;
-extern "C" void g_bb0e0(CPU*);OVERRIDE(bb0e0){if(g_pc){uint32_t b=A0;if(R8(b+0x34)&&R32(b+0x28)){const char*n=gs(R32(b+0x28));if(!strcmp(n,"Action"))flagKind=CUR_ACTION;else if(!strcmp(n,"Defend"))flagKind=CUR_DEFEND;}Hot h;gl_where((float)S32(b+4),(float)S32(b+8),h.x0,h.y0);gl_where((float)S32(b+12),(float)S32(b+16),h.x1,h.y1);if(h.x0>h.x1)std::swap(h.x0,h.x1);if(h.y0>h.y1)std::swap(h.y0,h.y1);h.b=b;h.top=0;{uint32_t n=R32(b+0x28);Win*w=winof(R32(b+0x30));h.name=n?gs(n):"";h.win=w?w->name:"";h.mission=w&&w->mission;}if(!R8(b+0x24)&&!g_extra)hotNext.push_back(h);}g_bb0e0(c);}
+extern "C" void g_bb0e0(CPU*);OVERRIDE(bb0e0){{uint32_t b=A0;if(R8(b+0x34)&&R32(b+0x28)){const char*n=gs(R32(b+0x28));if(!strcmp(n,"Action"))flagKind=CUR_ACTION;else if(!strcmp(n,"Defend"))flagKind=CUR_DEFEND;}Hot h;gl_where((float)S32(b+4),(float)S32(b+8),h.x0,h.y0);gl_where((float)S32(b+12),(float)S32(b+16),h.x1,h.y1);if(h.x0>h.x1)std::swap(h.x0,h.x1);if(h.y0>h.y1)std::swap(h.y0,h.y1);h.b=b;h.top=0;{uint32_t n=R32(b+0x28);Win*w=winof(R32(b+0x30));h.name=n?gs(n):"";h.win=w?w->name:"";h.mission=w&&w->mission;}if(!R8(b+0x24)&&!g_extra)hotNext.push_back(h);}g_bb0e0(c);}
 // the box in the options ("Vibration" in the original): the first of its two pictures, the one with the tick
 bool cursor_wanted(){uint32_t s=R32(0x10390c);return !s||R8(s+9)==0;}
 void hover_frame(){if(g_extra)return;hot.swap(hotNext);hotNext.clear();
@@ -253,12 +256,17 @@ int hover(CPU*c,float bx,float by,float wx,float wy){if(hot.empty()&&!live())ret
 uint32_t cmd_world();uint32_t unit_of(CPU*,uint32_t);uint32_t unit_job(uint32_t);int unit_kind(CPU*,uint32_t);bool units_can_command();void units_command(CPU*,uint32_t,const std::vector<uint32_t>&,bool);
 static std::vector<uint32_t> chosen;static void whole_group(CPU*);
 // the battlefield itself is under bx,by (no button, panel or message), and a box may start there
-bool field_free(CPU*c,float bx,float by){if(!g_pc||!live()||paused()||talking(c)||!units_can_command())return false;for(int i=1;i>=0;i--){Place r=place(i);bool in=bx>=r.x&&by>=r.y&&bx<r.x+r.w*r.s&&by<r.y+r.h*r.s;if(i==0&&in)in=landscape_?bx>=g_lw-r.cut:by<r.cut;if(in)return false;}
-  for(auto&h:hot){if(!h.win.empty()&&h.win.compare(0,10,"PausePanel")&&bx>=h.x0&&bx<h.x1&&by>=h.y0&&by<h.y1)return false;}
+// (phones: everything below, or right of, the strip with the panels)
+bool field_area(CPU*c,float,float by){return live()&&!paused()&&!talking(c)&&by>=hud();}
+// two fingers put down at once can't mean a button: a corner of their box may lie on one
+bool box_free(CPU*c,float bx,float by){if(!field_area(c,bx,by)||!units_can_command())return false;uint32_t st=R32(mission()+0x12a68);return (st?R32(st):0)!=0xf8a64;}
+bool field_free(CPU*c,float bx,float by){if(!field_area(c,bx,by)||!units_can_command())return false;if(g_pc)for(int i=1;i>=0;i--){Place r=place(i);bool in=bx>=r.x&&by>=r.y&&bx<r.x+r.w*r.s&&by<r.y+r.h*r.s;if(i==0&&in)in=landscape_?bx>=g_lw-r.cut:by<r.cut;if(in)return false;}
+  for(auto&h:hot){if(!h.win.empty()&&h.win.compare(0,10,"PausePanel")&&bx>=h.x0&&bx<h.x1&&by>=h.y0&&by<h.y1){if(g_verbose)logf_("button %s/%s",h.win.c_str(),h.name.c_str());return false;}}
   uint32_t st=R32(mission()+0x12a68),vt=st?R32(st):0;return vt!=0xf8a64;}               // not while an Action or Defend flag is being placed
 bool hero_chosen(){uint32_t m=mission(),st=m?R32(m+0x12a68):0;return st&&R32(st)==0xf89f4;}
 // window position (game units from the corner) <-> battlefield pixels
-bool field_view(float&cx,float&cy,float&W,float&H,float&z){if(!live())return false;viewCentre(mission()+160,cx,cy);W=g_lh;H=g_lw;if(!landscape_)std::swap(W,H);z=g_zoom;return true;}
+// W/2,H/2 is where the field's centre is on the screen: on phones the strip pushes it aside (0: strip on the right, 1: left, 3: top, 2: bottom)
+bool field_view(float&cx,float&cy,float&W,float&H,float&z){if(!live())return false;viewCentre(mission()+160,cx,cy);W=g_lh+(orient_&1?hud():-hud());H=g_lw;if(!landscape_)std::swap(W,H);z=g_zoom;return true;}
 void choose_box(CPU*c,float ax,float ay,float bx,float by){chosen.clear();float cx,cy,W,H,z;if(!field_view(cx,cy,W,H,z)||!cmd_world())return;if(ax>bx)std::swap(ax,bx);if(ay>by)std::swap(ay,by);
   float x0=cx+(ax-W/2)*z-10,x1=cx+(bx-W/2)*z+10,y0=cy+(ay-H/2)*z-10,y1=cy+(by-H/2)*z+10;uint32_t me=call(c,0x41c54,{}),w=cmd_world();static uint32_t t=0;if(!t)t=gmalloc(8);
   for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);

@@ -137,25 +137,53 @@ static bool boxDown=false,boxing=false;static float boxA[2],boxB[2],tapAt[2];sta
 static bool onField(CPU*c,float x,float y){int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);return field_free(c,bx,by);}
 static void toGame(float x,float y,float&gx,float&gy){int w,h;winsize(&w,&h);float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);gx=(x-x0)/u;gy=(y-y0)/u;}
 static void tap(CPU*c,float x,float y){tp(c,0,x,y);tapAt[0]=x;tapAt[1]=y;tapUp=now_ns()+50000000ull;}
-bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_x(c);if(PC)chosen_marks(c,marks);if(PC)key_labels(c,labels);
+// ---- phones: two fingers. Put down and lifted again they are two corners of a box, and the robots in it are chosen; moved, they zoom.
+// SDL also reports the first finger as a mouse, which does everything one finger does; that is ignored while two are at work.
+struct Finger{SDL_FingerID id;float x,y;};static std::vector<Finger> fingers;extern float g_zoom_max;bool box_free(CPU*,float,float);void zoom_now(CPU*,float);bool field_area(CPU*,float,float);bool field_view(float&,float&,float&,float&,float&);
+enum{G_NONE,G_WAIT,G_ZOOM,G_DONE};static int gest=G_NONE;static float gd0,gz0,gcx,gcy,gpx,gpy,downX,downY;static bool downField=false;
+static float fdist(){return std::max(1.f,hypotf(fingers[0].x-fingers[1].x,fingers[0].y-fingers[1].y));}
+static void fingers_lost(){fingers.clear();gest=G_NONE;boxing=false;}
+static void finger(CPU*c,const SDL_Event&e,bool&down){int w,h;winsize(&w,&h);const float x=e.tfinger.x*w,y=e.tfinger.y*h;size_t i=0;while(i<fingers.size()&&fingers[i].id!=e.tfinger.fingerId)i++;
+  if(e.type==SDL_FINGERMOTION){if(i<fingers.size()){fingers[i].x=x;fingers[i].y=y;}return;}
+  if(e.type==SDL_FINGERDOWN){if(i==fingers.size())fingers.push_back({e.tfinger.fingerId,x,y});else fingers[i].x=x,fingers[i].y=y;
+    if(fingers.size()==2&&gest==G_NONE&&!tapUp){float bx,by;for(auto&f:fingers){gl_map(w,h,ori,f.x,f.y,bx,by);if(!field_area(c,bx,by))return;}
+      if(down){down=false;tp(c,4,fingers[0].x,fingers[0].y);}gest=G_WAIT;gd0=fdist();gz0=g_zoom;gcx=gpx=(fingers[0].x+fingers[1].x)/2;gcy=gpy=(fingers[0].y+fingers[1].y)/2;
+      boxA[0]=fingers[0].x;boxA[1]=fingers[0].y;boxB[0]=fingers[1].x;boxB[1]=fingers[1].y;boxing=true;for(auto&f:fingers){gl_map(w,h,ori,f.x,f.y,bx,by);if(!box_free(c,bx,by))boxing=false;}}
+    else if(gest==G_WAIT||gest==G_ZOOM){boxing=false;gest=G_DONE;}return;}    // a third finger: never mind
+  if(i==fingers.size())return;fingers.erase(fingers.begin()+(long)i);
+  if(gest==G_WAIT&&boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}
+  if(gest!=G_NONE){boxing=false;gest=fingers.empty()?G_NONE:G_DONE;}}
+// once per picture, when both fingers' news is in
+static void gesture(CPU*c){if(gest==G_NONE||gest==G_DONE||fingers.size()!=2)return;if(!cam_ready(c)){boxing=false;gest=G_DONE;return;}
+  float x0,y0,u=units(x0,y0),d=fdist(),x=(fingers[0].x+fingers[1].x)/2,y=(fingers[0].y+fingers[1].y)/2;
+  if(gest==G_WAIT){if(std::max(fabsf(d-gd0),hypotf(x-gcx,y-gcy))/u<12)return;boxing=false;gest=G_ZOOM;gd0=d;gz0=g_zoom;gpx=x;gpy=y;}   // more than a finger's wobble
+  // the spot between the fingers stays between them
+  float cx,cy,W,H,z;if(!field_view(cx,cy,W,H,z))return;float to=std::max(.7f,std::min(std::min(2.2f,g_zoom_max),gz0*gd0/d)),ax,ay,bx,by;toGame(gpx,gpy,ax,ay);toGame(x,y,bx,by);
+  zoom_now(c,to);cam_move(c,((ax-W/2)*z-(bx-W/2)*to)/to,((ay-H/2)*z-(by-H/2)*to)/to);gpx=x;gpy=y;}
+bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}chosen_x(c);chosen_marks(c,marks);if(PC)key_labels(c,labels);
 #ifdef ROBO_TEST
   if(getenv("HOTLOG")){std::string q;for(auto&l:labels){char z[40];snprintf(z,40," %s@%.0f,%.0f",l.first.c_str(),l.second[0],l.second[1]);q+=z;}logf_("STATE cursor %d keys%s",cursorKind,q.c_str());}
 #endif
-  SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
+  SDL_Event e;while(SDL_PollEvent(&e)){if(!PC){if(e.type==SDL_FINGERDOWN||e.type==SDL_FINGERUP||e.type==SDL_FINGERMOTION){finger(c,e,down);continue;}
+      if(gest!=G_NONE&&(e.type==SDL_MOUSEBUTTONDOWN||e.type==SDL_MOUSEBUTTONUP||e.type==SDL_MOUSEMOTION))continue;}
+    switch(e.type){
     case SDL_QUIT:quit=true;break;
     case SDL_MOUSEWHEEL:if(PC){float mx,my;mousepos(mx,my);wheel(c,(float)(e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-e.wheel.y:e.wheel.y),mx,my);}break;
-    case SDL_WINDOWEVENT:if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)release();break;
+    case SDL_WINDOWEVENT:if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST){release();fingers_lost();}break;
     case SDL_KEYUP:if(PC)key(c,e.key.keysym.sym,false);break;
-    case SDL_MOUSEBUTTONDOWN:if(PC&&e.button.button==2)mid=true;if(e.button.button==1&&!down&&!boxDown){float x,y;evpos(e.button.x,e.button.y,x,y);if(PC&&!tapUp&&onField(c,x,y)){boxDown=true;boxing=false;boxA[0]=boxB[0]=x;boxA[1]=boxB[1]=y;}down=true;tp(c,0,x,y);}
+    case SDL_MOUSEBUTTONDOWN:if(PC&&e.button.button==2)mid=true;if(e.button.button==1&&!down&&!boxDown){float x,y;evpos(e.button.x,e.button.y,x,y);if(PC&&!tapUp&&onField(c,x,y)){boxDown=true;boxing=false;boxA[0]=boxB[0]=x;boxA[1]=boxB[1]=y;}down=true;if(!PC){downX=x;downY=y;downField=onField(c,x,y);}tp(c,0,x,y);}
       if(PC&&e.button.button==3&&!down&&!boxDown&&!tapUp){float x,y,gx,gy;evpos(e.button.x,e.button.y,x,y);toGame(x,y,gx,gy);if(!send_chosen(c,gx,gy)&&hero_chosen()&&onField(c,x,y))tap(c,x,y);}break;
     case SDL_MOUSEMOTION:if(mid){float x,y,u=units(x,y);cam_move(c,-e.motion.xrel/u,-e.motion.yrel/u);}movedAt=now_ns();if(down&&!boxDown){float x,y;evpos(e.motion.x,e.motion.y,x,y);tp(c,1,x,y);}if(boxDown){evpos(e.motion.x,e.motion.y,boxB[0],boxB[1]);if(!boxing&&fabsf(boxB[0]-boxA[0])+fabsf(boxB[1]-boxA[1])>8){boxing=true;if(down){down=false;tp(c,4,boxA[0],boxA[1]);}}}break;
-    case SDL_MOUSEBUTTONUP:if(e.button.button==2)mid=false;if(e.button.button==1&&down&&!boxDown){down=false;float x,y;evpos(e.button.x,e.button.y,x,y);if(PC){int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);if(on_clear(bx,by))choose_none();}tp(c,3,x,y);}
+    case SDL_MOUSEBUTTONUP:if(e.button.button==2)mid=false;if(e.button.button==1&&down&&!boxDown){down=false;float x,y;evpos(e.button.x,e.button.y,x,y);{int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);if(on_clear(bx,by))choose_none();}
+        // phones: with robots chosen, a tap on the field sends them there (a drag still moves the camera)
+        float gx,gy,x0,y0;toGame(x,y,gx,gy);if(!PC&&downField&&hypotf(x-downX,y-downY)<10*units(x0,y0)&&send_chosen(c,gx,gy))tp(c,4,x,y);else tp(c,3,x,y);}
       if(e.button.button==1&&boxDown){boxDown=false;evpos(e.button.x,e.button.y,boxB[0],boxB[1]);if(boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}else if(down){down=false;float gx,gy;toGame(boxA[0],boxA[1],gx,gy);bool one=choose_at(c,gx,gy);if(!one)choose_none();if(one&&hero_chosen())tp(c,4,boxA[0],boxA[1]);else tp(c,3,boxA[0],boxA[1]);}boxing=false;}break;
     case SDL_KEYDOWN:if(PC&&!e.key.repeat&&(e.key.keysym.sym==SDLK_F11||(e.key.keysym.sym==SDLK_RETURN&&(e.key.keysym.mod&KMOD_ALT)))){bool fs=(SDL_GetWindowFlags(W)&SDL_WINDOW_FULLSCREEN)!=0;SDL_SetWindowFullscreen(W,fs?0:SDL_WINDOW_FULLSCREEN_DESKTOP);}if(PC&&!e.key.repeat&&e.key.keysym.sym==SDLK_F9){lockMouse=!lockMouse;ui_toast(lockMouse?"Mouse stays in the window (F9)":"Mouse can leave the window (F9)");}if(PC&&!e.key.repeat&&!(e.key.keysym.mod&(KMOD_CTRL|KMOD_ALT|KMOD_GUI)))key(c,e.key.keysym.sym,true);if(e.key.keysym.sym==SDLK_F10&&!e.key.repeat){int w,h;SDL_GetWindowSize(W,&w,&h);SDL_SetWindowSize(W,h,w);}break;
 #if defined(__ANDROID__)||defined(IOS)
-    case SDL_APP_WILLENTERBACKGROUND:g_active=false;break;case SDL_APP_DIDENTERFOREGROUND:g_active=true;break;
+    case SDL_APP_WILLENTERBACKGROUND:g_active=false;fingers_lost();break;case SDL_APP_DIDENTERFOREGROUND:g_active=true;break;
 #endif
   }}
+  if(!PC)gesture(c);
 #ifdef IOS
   // iOS kills apps that draw in the background: wait here until we are visible again
   while(!g_active&&!quit){while(SDL_PollEvent(&e)){if(e.type==SDL_APP_DIDENTERFOREGROUND)g_active=true;if(e.type==SDL_QUIT)quit=true;}SDL_Delay(50);}
@@ -168,6 +196,10 @@ bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>
   if(PC){pointer(c);keys_poll(c);}
   if(!live.empty()){static long pos=0;if(FILE*f=fopen(live.c_str(),"r")){fseek(f,pos,SEEK_SET);char l[256];while(fgets(l,256,f)&&strchr(l,'\n')){pos=ftell(f);addcmd(l,now_ns()/1e9-t0);}fclose(f);}}
   double t=now_ns()/1e9-t0;while(!script.empty()&&script[0].t<=t){Cmd k=script[0];script.erase(script.begin());if(k.op=="down")touch_event(c,0,k.x,k.y);else if(k.op=="move")touch_event(c,1,k.x,k.y);else if(k.op=="up")touch_event(c,3,k.x,k.y);else if(k.op=="wdown")tp(c,0,k.x,k.y);else if(k.op=="wmove")tp(c,1,k.x,k.y);else if(k.op=="wup")tp(c,3,k.x,k.y);else if(k.op=="key"||k.op=="unkey"){SDL_Event q;memset(&q,0,sizeof q);q.type=k.op=="key"?SDL_KEYDOWN:SDL_KEYUP;q.key.keysym.sym=k.a=="esc"?SDLK_ESCAPE:k.a[0];SDL_PushEvent(&q);}
+#ifdef ROBO_TEST
+    else if(k.op.size()==3&&k.op[0]=='f'&&(k.op[1]=='1'||k.op[1]=='2')&&k.op[2]>'9'){int w,h;winsize(&w,&h);SDL_Event q;const char o=k.op[2];if(k.op[1]=='1'){memset(&q,0,sizeof q);q.type=o=='d'?SDL_MOUSEBUTTONDOWN:o=='u'?SDL_MOUSEBUTTONUP:SDL_MOUSEMOTION;if(o=='m'){q.motion.x=(int)k.x;q.motion.y=(int)k.y;}else{q.button.button=1;q.button.x=(int)k.x;q.button.y=(int)k.y;}SDL_PushEvent(&q);}
+      memset(&q,0,sizeof q);q.type=o=='d'?SDL_FINGERDOWN:o=='u'?SDL_FINGERUP:SDL_FINGERMOTION;q.tfinger.fingerId=k.op[1]-'0';q.tfinger.x=k.x/w;q.tfinger.y=k.y/h;SDL_PushEvent(&q);}
+#endif
     else if(k.op=="info"){void dbg_info();dbg_info();}else if(k.op=="ldown"||k.op=="lup"||k.op=="lmove"||k.op=="rclick"){SDL_Event q;memset(&q,0,sizeof q);int X=(int)k.x,Y=(int)k.y;if(k.op=="lmove"){q.type=SDL_MOUSEMOTION;q.motion.x=X;q.motion.y=Y;SDL_PushEvent(&q);}else{q.type=k.op=="lup"?SDL_MOUSEBUTTONUP:SDL_MOUSEBUTTONDOWN;q.button.button=k.op=="rclick"?3:1;q.button.x=X;q.button.y=Y;SDL_PushEvent(&q);if(k.op=="rclick"){q.type=SDL_MOUSEBUTTONUP;SDL_PushEvent(&q);}}fakeX=k.x;fakeY=k.y;}else if(k.op=="mouse"){fakeX=k.x;fakeY=k.y;movedAt=now_ns();}else if(k.op=="f11"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_KEYDOWN;q.key.keysym.sym=SDLK_F11;SDL_PushEvent(&q);}else if(k.op=="hover"){void dbg_hover(CPU*,float,float,float,float);int w,h;winsize(&w,&h);float bx,by,x0,y0,u;gl_map(w,h,ori,k.x,k.y,bx,by);gl_fit(w,h,ori,x0,y0,u);logf_("-- hover %.0f,%.0f buffer %.0f,%.0f",k.x,k.y,bx,by);dbg_hover(c,bx,by,(k.x-x0)/u,(k.y-y0)/u);}else if(k.op=="wheel"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_MOUSEWHEEL;q.wheel.y=(int)k.x;SDL_PushEvent(&q);}
     else if(k.op=="mid"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONDOWN;q.button.button=2;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEMOTION;q.motion.xrel=(int)k.x;q.motion.yrel=(int)k.y;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONUP;q.button.button=2;SDL_PushEvent(&q);}
     else if(k.op=="size")SDL_SetWindowSize(W,(int)k.x,(int)k.y);else if(k.op=="raw"){gl_raw(k.a.c_str());logf_("raw %s orient %d",k.a.c_str(),app_orientation(c));}else if(k.op=="shot")shot=k.a;else if(k.op=="quit")quit=true;}
@@ -181,7 +213,7 @@ static void drawChosen(int w,int h){if(marks.empty()&&!boxing)return;static std:
       if(d<=1.f&&d>.80f)p[(size_t)(y*PW+x)]=1;}for(int y=0;y<PH;y++)for(int x=0;x<PW;x++)if(!p[(size_t)(y*PW+x)])for(int k=0;k<4;k++){int X=x+(k==0)-(k==1),Y=y+(k==2)-(k==3);if(X>=0&&Y>=0&&X<PW&&Y<PH&&p[(size_t)(Y*PW+X)]==1){p[(size_t)(y*PW+x)]=2;break;}}
     ring.assign((size_t)RW*RH*4,0);for(int y=0;y<RH;y++)for(int x=0;x<RW;x++){int v=p[(size_t)((y/K)*PW+x/K)];uint8_t*q=&ring[(size_t)(y*RW+x)*4];if(v==1){q[0]=110;q[1]=255;q[2]=70;q[3]=255;}else if(v==2){q[0]=10;q[1]=50;q[2]=10;q[3]=150;}}}
   static bool upr=false;if(marks.size()>=3){float z=marks.back(),hw=16.f/z*u,hh=8.f/z*u;for(size_t i=0;i+1<marks.size()-1;i+=2){float X=x0+marks[i]*u,Y=y0+marks[i+1]*u+3.f/z*u;gl_overlay(ring.data(),RW,RH,!upr,(X-hw)/w,(Y-hh)/h,(X+hw)/w,(Y+hh)/h,2);upr=true;}}
-  if(boxing){float a=std::min(boxA[0],boxB[0]),b=std::max(boxA[0],boxB[0]),cc=std::min(boxA[1],boxB[1]),d=std::max(boxA[1],boxB[1]);line(a,cc,b,cc+t);line(a,d-t,b,d);line(a,cc,a+t,d);line(b-t,cc,b,d);}}
+  if(boxing){int ww,wh;winsize(&ww,&wh);const float kx=(float)w/std::max(1,ww),ky=(float)h/std::max(1,wh);if(!PC)t=std::max(2.f,std::max(w,h)/600.f);float a=std::min(boxA[0],boxB[0])*kx,b=std::max(boxA[0],boxB[0])*kx,cc=std::min(boxA[1],boxB[1])*ky,d=std::max(boxA[1],boxB[1])*ky;line(a,cc,b,cc+t);line(a,d-t,b,d);line(a,cc,a+t,d);line(b-t,cc,b,d);}}
 // the key for each button, in a corner of it
 static void drawKeys(int w,int h){if(labels.empty())return;static std::map<std::string,int> slot;static std::map<std::string,int> made;
   // game picture -> window: gl_map goes the other way, so take it at three points and turn the straight-line map round
@@ -192,7 +224,7 @@ static void drawKeys(int w,int h){if(labels.empty())return;static std::map<std::
     float R=std::max(std::max(X[0],X[1]),std::max(X[2],X[3])),T=std::min(std::min(Y[0],Y[1]),std::min(Y[2],Y[3]));if(!slot.count(l.first)){int n=(int)slot.size();slot[l.first]=4+n;}
     int k=slot[l.first];if(k>15)continue;bool fresh=made[l.first]!=px;std::vector<uint8_t> b;if(fresh){b=key_badge(l.first,px);made[l.first]=px;}static std::map<std::string,std::vector<uint8_t>> keep;if(fresh)keep[l.first]=b;
     float bx=R-px*.9f,by=T-px*.1f;gl_overlay(keep[l.first].data(),px,px,fresh,bx/w,by/h,(bx+px)/w,(by+px)/h,k);}}
-static void present(bool fresh){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);ui_draw(w,h);if(fresh)hover_frame();if(PC)drawChosen(w,h);if(PC)drawKeys(w,h);if(PC)drawPointer(w,h);
+static void present(bool fresh){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);ui_draw(w,h);if(fresh)hover_frame();drawChosen(w,h);if(PC)drawKeys(w,h);if(PC)drawPointer(w,h);
   if(!shot.empty()){gl_dump(shot.c_str(),w,h);logf_("shot %s",shot.c_str());shot.clear();}SDL_GL_SwapWindow(W);
 #ifdef ROBO_TEST
   if(getenv("ROBO_VSYNC")){uint64_t p=(uint64_t)(1e9/hz()),e=(now_ns()/p+1)*p;while(now_ns()<e){}}

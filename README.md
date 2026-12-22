@@ -43,6 +43,14 @@ Saves are in the `save` folder. Settings are in `robocalypse.ini`.
 ## Play on Android (64-bit, Android 5+)
 Install the APK, import the .ipa and music.pak on the first screen, tap Play.
 
+## Touch controls on the battlefield (Android, iPhone, iPad)
+| Touch | What it does |
+|---|---|
+| drag with one finger | move the camera |
+| pinch with two fingers | zoom |
+| tap two points at the same time | choose the fighting robots and heroes in the box between your fingers |
+| tap the ground or an enemy with robots chosen | send them there; they stay chosen until you tap the X |
+
 ## Play on iPhone / iPad (64-bit, iOS 13+)
 The iOS build is unsigned: install it with a sideloading tool that signs it with your Apple ID. Open it once, then
 in the Files app put `Robocalypse.ipa` (the original game) and `music.pak` in the Robocalypse folder and reopen it.
