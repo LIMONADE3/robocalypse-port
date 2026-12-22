@@ -13,12 +13,16 @@
 #endif
 NewMatch g_new;
 // order: the game's own four (green, red, yellow, blue), then ours. 0xBBGGRR
-const uint32_t TEAMRGB[MAXP]={0x00ef87,0x0000dc,0x00b5ef,0xd97800,0x0078ff,0x1e4678,0xaabe14,0xd23ca0,0x8ceb00,0x322c2c,0xb96eff,0xf0ebeb,0xffcd73,0x326900,0x78b9e1,0xaf323c};
+const uint32_t TEAMRGB[MAXP]={0x00ef87,0x0000dc,0x00b5ef,0xd97800,0x006cff,0x1e4678,0xaabe14,0xd23ca0,0x8ceb00,0x322c2c,0xb96eff,0xf0ebeb,0xffcd73,0x326900,0x78b9e1,0xaf323c};
 const char*const COLORNAME[MAXP]={"Green","Red","Yellow","Blue","Orange","Brown","Teal","Purple","Toxic","Black","Pink","White","Sky","Forest","Sand","Indigo"};
 const char*const FLAGFILE[MAXP]={"CP_Green","CP_Red","CP_Yellow","CP_Blue","CP_Oran","CP_Brow","CP_Teal","CP_Purp","CP_Toxi","CP_Blac","CP_Pink","CP_Whit","CP_Skyb","CP_Fore","CP_Sand","CP_Indi"};
-static const uint32_t BLDRGB[MAXP]={0,0,0,0,0x0a64e6,0x1c3c64,0x8c9b0f,0xb4328c,0x6eb400,0x2a2626,0x9650dc,0xc8c4c4,0xd2a050,0x285500,0x6496b9,0x8c2832};
+static const uint32_t BLDRGB[MAXP]={0,0,0,0,0x0060ff,0x1c3c64,0x8c9b0f,0xb4328c,0x6eb400,0x2a2626,0x9650dc,0xc8c4c4,0xd2a050,0x285500,0x6496b9,0x8c2832};
 // the robots' second colour (arms, tracks, trims), close to the first one like on the game's own four
 static const uint32_t SECOND[MAXP]={0,0,0,0,0x28c8ff,0x5ca0dc,0xe17828,0x9650f5,0x1ef0c8,0,0xff78b4,0xe19650,0xeb6428,0x28b9a0,0x325fd2,0xff8c96};
+// Teams that would look too much like another one: a second colour of its own kind (painted by brightness, so it can be dark), a stronger
+// first colour, and a tint for the bare metal, in percent
+struct Look{int col;uint32_t second;int gain,metal[3];};static const Look LOOKS[]={{4,0xaa482c,138,{88,95,110}}};   // orange: navy blue
+static const Look*lookOf(int col){for(auto&l:LOOKS)if(l.col==col)return &l;return nullptr;}
 static const int OWN=MAXP-4,BLACK=9; // colours we add to the game's four
 static int ticks=0;void guards_tick();
 // ---------------------------------------------------------------- art for the new colours
@@ -75,12 +79,23 @@ static void redeyes(const std::vector<uint8_t>&v,std::vector<uint8_t>&o){const i
 static void redeyes2(std::vector<uint8_t>&o){const std::vector<uint8_t> v=o;const int W=1024,H=1024;auto at=[&](int x,int y){return x<0||y<0||x>=W||y>=H?0u:px5(v,52+2*((size_t)y*W+x));};auto bright=[&](uint32_t q){int r=q>>11,g=q>>6&31,b=q>>1&31;return (q&1)&&r>=24&&b<=r-8&&g<=r;};std::vector<uint8_t> seen((size_t)W*H,0);
   for(int y=0;y<H;y++)for(int x=0;x<W;x++){if(seen[(size_t)y*W+x]||!bright(at(x,y)))continue;std::vector<int> g{y*W+x};seen[(size_t)g[0]]=1;int dark=0,rim=0;for(size_t i=0;i<g.size()&&g.size()<60;i++){int X=g[i]%W,Y=g[i]/W;for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){uint32_t n=at(X+dx,Y+dy);if(bright(n)){size_t k=(size_t)(Y+dy)*W+X+dx;if(!seen[k]){seen[k]=1;g.push_back((int)k);}}else{rim++;dark+=(n&1)&&(n>>11)<=13&&(n>>6&31)<=13&&(n>>1&31)<=15;}}}
     if(g.size()<=6&&dark*10>=rim*8)for(int i:g){size_t d=52+2*(size_t)i;uint32_t q=31u<<11|(g.size()<3?5u:3u)<<6|3u<<1|1;o[d]=(uint8_t)q;o[d+1]=(uint8_t)(q>>8);}}}
+// a team with a look of its own. Loose sparks, flames and bombs keep their colours
+static void paint(const std::vector<uint8_t>*v,std::vector<uint8_t>&o,uint32_t rgb,const Look&k){const int W=1024,H=512;std::vector<uint8_t> done((size_t)W*H,0);auto put=[&](int i,uint32_t q){o[52+2*(size_t)i]=(uint8_t)q;o[53+2*(size_t)i]=(uint8_t)(q>>8);};
+  auto same=[&](int i){const size_t a=52+2*(size_t)i;const uint32_t p=px5(v[3],a);return p==px5(v[0],a)&&p==px5(v[1],a)&&p==px5(v[2],a);};
+  for(int s=0;s<W*H;s++){if(done[(size_t)s]||!(px5(v[0],52+2*(size_t)s)&1))continue;std::vector<int> g{s};done[(size_t)s]=1;int team=0;
+    for(size_t n=0;n<g.size();n++){const int x=g[n]%W,y=g[n]/W;team+=!same(g[n]);for(int b=-1;b<=1;b++)for(int a=-1;a<=1;a++){const int X=x+a,Y=y+b;if(X<0||Y<0||X>=W||Y>=H)continue;const int t=Y*W+X;if(!done[(size_t)t]&&(px5(v[0],52+2*(size_t)t)&1)){done[(size_t)t]=1;g.push_back(t);}}}
+    const bool figure=g.size()>=40&&team>=12;
+    for(int i:g){const uint32_t q=px5(v[0],52+2*(size_t)i);const int R=q>>11,G2=q>>6&31,B=q>>1&31,hi=std::max(R,std::max(G2,B)),lo=std::min(R,std::min(G2,B));if(!figure&&(same(i)||G2<=std::max(R,B))){put(i,q);continue;}int c[3]={R,G2,B};
+      if(same(i)){if(hi-lo>5||hi<=4||hi>=27)continue;for(int e=0;e<3;e++)c[e]=std::min(31,(c[e]*k.metal[e]+50)/100);}
+      else if(R>G2&&R-std::min(G2,B)>=4){const int l=std::min(1000,hi*1120/31);for(int e=0;e<3;e++){const int w=(int)(k.second>>(8*e)&255)*31;c[e]=l<700?(w*l/700+127)/255:std::min(31,(w+(255*31-w)*(l-700)*55/30000+127)/255);}}
+      else{const int d=(hi-lo)*k.gain/100;for(int e=0;e<3;e++)c[e]=std::min(31,lo+d*(int)(rgb>>(8*e)&255)/235);}
+      put(i,(uint32_t)(c[0]<<11|c[1]<<6|c[2]<<1)|1);}}}
 // everything else a colour needs. The game reads these pictures once, when it starts
 static void colorart(int col){static uint32_t have=0;if(col<4||col>=MAXP||have>>col&1)return;newmode_art();have|=1u<<col;std::string w=PICS(),m=std::string(APPDIR)+"/data/db/minimapelems/";std::vector<uint8_t> v[4];const int c=col-4;const uint32_t rgb=TEAMRGB[col];
   for(int i=0;i<4;i++)if(!vfs_read(w+"pvr/"+std::to_string(2+i)+".pvr",v[i]))return;
   // builders, soldiers, heavies and medics come painted: repaint where the four versions differ
   // The green robots tell which parts are which: what is green there has the first colour, what is red or orange the second
-  std::vector<uint8_t> o=v[3];for(size_t i=52;i+1<o.size();i+=2){uint32_t p=px5(v[3],i),g=px5(v[0],i);if(p==g&&p==px5(v[1],i)&&p==px5(v[2],i))continue;int gr=g>>11,gg=g>>6&31,gb=g>>1&31;if(col!=BLACK&&gr>gg&&gr-std::min(gg,gb)>=4)p=recolor2(g,SECOND[col]);else p=recolor(p,rgb);o[i]=(uint8_t)p;o[i+1]=(uint8_t)(p>>8);}if(col==BLACK)redeyes(v[3],o);
+  std::vector<uint8_t> o=v[3];if(const Look*k=lookOf(col))paint(v,o,rgb,*k);else for(size_t i=52;i+1<o.size();i+=2){uint32_t p=px5(v[3],i),g=px5(v[0],i);if(p==g&&p==px5(v[1],i)&&p==px5(v[2],i))continue;int gr=g>>11,gg=g>>6&31,gb=g>>1&31;if(col!=BLACK&&gr>gg&&gr-std::min(gg,gb)>=4)p=recolor2(g,SECOND[col]);else p=recolor(p,rgb);o[i]=(uint8_t)p;o[i+1]=(uint8_t)(p>>8);}if(col==BLACK)redeyes(v[3],o);
 #ifdef ROBO_TEST
   if(getenv("ROBO_SHEETS")){FILE*f=fopen(("/tmp/sheet"+std::to_string(col)).c_str(),"wb");fwrite(o.data(),1,o.size(),f);fclose(f);}
 #endif
