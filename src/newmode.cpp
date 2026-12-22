@@ -143,7 +143,8 @@ OVERRIDE(85ec){if(!g_new.on){g_85ec(c);return;}int p=(int16_t)A0,k=(int)A1;if(p>
 OVERRIDE(85c0){if(!g_new.on){g_85c0(c);return;}int p=(int16_t)A0,k=(int)A1;RET(p>=0&&p<MAXP&&k>=0&&k<24?score[p][k]:0);}
 uint32_t newmode_stat(int p,int k){return score[p&15][k];}
 // the mission is created with our player list
-extern "C" void g_9b484(CPU*);OVERRIDE(9b484){if(!g_new.on){g_9b484(c);return;}ticks=0;call(c,0xc445c,{g_new.seed%1000000+1001});static uint32_t mem=0;if(!mem)mem=gmalloc(9*MAXP);uint32_t sp=c->r[13];bool ai=false;for(int i=0;i<g_new.n;i++){W32(mem+4*i,(uint32_t)g_new.s[i].side);W32(mem+4*MAXP+4*i,(uint32_t)g_new.s[i].color);W8(mem+8*MAXP+i,g_new.s[i].kind==2);ai|=g_new.s[i].kind==2;}
+static void forget_held();
+extern "C" void g_9b484(CPU*);OVERRIDE(9b484){forget_held();if(!g_new.on){g_9b484(c);return;}ticks=0;call(c,0xc445c,{g_new.seed%1000000+1001});static uint32_t mem=0;if(!mem)mem=gmalloc(9*MAXP);uint32_t sp=c->r[13];bool ai=false;for(int i=0;i<g_new.n;i++){W32(mem+4*i,(uint32_t)g_new.s[i].side);W32(mem+4*MAXP+4*i,(uint32_t)g_new.s[i].color);W8(mem+8*MAXP+i,g_new.s[i].kind==2);ai|=g_new.s[i].kind==2;}
 #ifdef ROBO_TEST
   if(getenv("ROBO_CALM")){ai=false;for(int i=0;i<g_new.n;i++)W8(mem+8*MAXP+i,0);}
 #endif
@@ -224,8 +225,13 @@ static void rich(CPU*c){if(!getenv("ROBO_RICH"))return;uint32_t w=R32(0x103948);
 // ---------------------------------------------------------------- PC: robots chosen with the mouse
 // Sergeant Payne's ability shows the way: a robot given the game's "under command" behaviour (e238) takes orders like a hero.
 // It holds the place it was sent to until its player puts down an Action or Defend flag; then it goes back to its squad.
-// Medics would stop healing in that state, so they only walk there, and are let go when they arrive or are sent at an enemy.
-struct Held{uint32_t h,owner,at;bool medic;int still;uint32_t was;};static std::vector<Held> held;static uint32_t heldWorld=0;
+// Medics hold their place too: they look after the wounded around it, and stay a little behind when sent at an enemy.
+struct Held{uint32_t h,owner,at;bool medic,there;int still;uint32_t was;};static std::vector<Held> held;static uint32_t heldWorld=0;uint32_t newmode_ticks(){return (uint32_t)ticks;}static void forget_held(){held.clear();heldWorld=0;}   // a new battle
+static bool testOld(){
+#ifdef ROBO_TEST
+  return getenv("NOSPREAD")!=nullptr;
+#endif
+  return false;}
 uint32_t cmd_world(){uint32_t o=R32(0xfc734);uint32_t w=o?R32(o+0x18):0;if(w!=heldWorld){heldWorld=w;held.clear();}return w;}
 uint32_t unit_of(CPU*c,uint32_t h){uint32_t w=cmd_world();if(!w||!h)return 0;static uint32_t t=0;if(!t)t=gmalloc(16);W32(t,0);call(c,0x53554,{t,w+700,h});uint32_t u=R32(t);if(!u)return 0;return call(c,R32(R32(u)+0x20),{u})==R32(t+4)?u:0;}
 uint32_t unit_job(uint32_t u){uint32_t k=R32(u+0x24);return k&&R32(k+0x20)<R32(k+0x24)?R32(R32(R32(k+0x20))):0;}   // the first behaviour: tells builders and heroes apart
@@ -236,17 +242,19 @@ int unit_kind(CPU*c,uint32_t u){return (int)call(c,0x4fe7c,{R32(u+0x2c)});}   //
 static uint32_t squad_leader(CPU*c,uint32_t u,uint32_t w){uint32_t l=R32(R32(R32(R32(u+0x24)+0x20))+0x3c);if(l)for(uint32_t q=call(c,0x52e7c,{w+700});q;q=call(c,0x52ee8,{w+700,q}))if(q==l)return l;return 0;}
 static uint32_t goal_of(uint32_t){uint32_t o=R32(0xfc734);return o?R32(o+0x14):0;}   // the battle's shared route planner, the same one every squad uses
 static void release(CPU*c,size_t i){uint32_t u=unit_of(c,held[i].h);if(u&&unit_job(u)==JOB_HELD)call(c,0x4faf4,{R32(u+0x24),u});held.erase(held.begin()+(long)i);}
+static void walk(CPU*c,uint32_t u,uint32_t at,uint32_t w){uint32_t k=call(c,0x4efe4,{R32(u+0x24)});if(k)call(c,R32(R32(k)+4),{k,at,R32(w+0x134)});}
 static void hold(CPU*c,uint32_t pos,const uint32_t*hs,int n,int first=0,bool attack=false){uint32_t w=cmd_world();if(!w)return;
   static uint32_t b=0;if(!b)b=gmalloc(32);
   std::vector<uint32_t> led;auto send=[&](uint32_t h,uint32_t at){W32(b,4);W32(b+4,h);W32(b+8,at);W32(b+12,0xffffffff);call(c,0x58638,{0x103b7c,b});};
   for(int i=0;i<n;i++){uint32_t u=unit_of(c,hs[i]),j=u?unit_job(u):0;if(!u||j==JOB_BUILDER||unit_class(u)==3)continue;int had=-1;for(size_t e=0;e<held.size();e++)if(held[e].h==hs[i])had=(int)e;bool medic=unit_class(u)==2;
     if(j==JOB_SQUAD){uint32_t l=squad_leader(c,u,w);if(!l||std::find(led.begin(),led.end(),l)!=led.end())continue;led.push_back(l);call(c,0x4bf50,{b+16,l});send(R32(b+16),pos);continue;}
-    if(medic&&attack){if(had>=0)release(c,(size_t)had);continue;}   // a medic told to fight goes back to healing
     const bool hero=unit_kind(c,u)!=0;if(!hero&&j!=JOB_HELD){uint32_t goal=goal_of(R32(u+780));if(!goal)continue;call(c,0xe238,{u,w,goal});}
-    static const int8_t SP[][2]={{0,0},{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{1,-1},{-1,-1},{2,0},{0,2},{-2,0},{0,-2},{2,1},{1,2},{-2,1},{-1,2},{2,-1},{1,-2},{-2,-1},{-1,-2},{2,2},{-2,2},{2,-2},{-2,-2}};int k=(first+i)%25;  // a small crowd, not all on one spot
-    uint32_t at=(uint32_t)(uint16_t)((int)(pos>>16)+SP[k][0])<<16|(uint16_t)((int)(int16_t)pos+SP[k][1]);if(hero){send(hs[i],at);continue;}if(had>=0){held[(size_t)had].at=at;held[(size_t)had].still=0;}else held.push_back({hs[i],R32(u+780),at,medic,0,0});
+    static const int8_t SP[][2]={{0,0},{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{1,-1},{-1,-1},{2,0},{0,2},{-2,0},{0,-2},{2,1},{1,2},{-2,1},{-1,2},{2,-1},{1,-2},{-2,-1},{-1,-2},{2,2},{-2,2},{2,-2},{-2,-2}};int k=(first+i)%25;  // a loose crowd, two cells apart
+    uint32_t at=(uint32_t)(uint16_t)((int)(pos>>16)+2*SP[k][0])<<16|(uint16_t)((int)(int16_t)pos+2*SP[k][1]);if(hero){send(hs[i],at);continue;}
+    if(medic&&attack){uint32_t p=R32(u+0x50);int px=(int)(p>>16),py=(int)(int16_t)p,ax=(int)(at>>16),ay=(int)(int16_t)at,dx=px-ax,dy=py-ay,d=std::max(abs(dx),abs(dy));if(d>4){dx=dx*4/d;dy=dy*4/d;}at=(uint32_t)(uint16_t)(ax+dx)<<16|(uint16_t)(ay+dy);}   // four steps behind the others
+    if(had>=0){held[(size_t)had].at=at;held[(size_t)had].still=0;held[(size_t)had].there=false;}else held.push_back({hs[i],R32(u+780),at,medic,false,0,0});
     // the usual order turns into an attack when an enemy is near the spot: a medic is only ever told to walk
-    if(medic){uint32_t k=call(c,0x4efe4,{R32(u+0x24)});if(k)call(c,R32(R32(k)+4),{k,at,R32(w+0x134)});}else send(hs[i],at);}}
+    if(medic)walk(c,u,at,w);else send(hs[i],at);}}
 // robots under command look for a target now and then: not the medics
 HOOK(e5c4,e5bc){
 #ifdef ROBO_TEST
@@ -265,14 +273,36 @@ extern "C" void g_8e4c(CPU*);OVERRIDE(8e4c){
 static void foe_probe(CPU*c){if(!getenv("UNITLOG"))return;uint32_t w=cmd_world();if(!w)return;static uint32_t n=0,foe=0;n++;uint32_t me=call(c,0x41c54,{});
   if(FILE*f=fopen("/tmp/turncoat","r")){fclose(f);remove("/tmp/turncoat");uint32_t mw=R32(0x103948),en=0;for(uint32_t i=0;i<4&&!en;i++){uint32_t p=call(c,0x4933c,{mw+292,i});if(p&&p!=me)en=p;}
     for(uint32_t u=call(c,0x52e7c,{w+700});u&&en;u=call(c,0x52ee8,{w+700,u}))if(R32(u+780)==me&&(unit_job(u)==0xf8034||(unit_job(u)==0xf7d50&&unit_class(u)==1))){W32(u+780,en);if(R32(R32(u+0x2c)+0x4c)==me)W32(R32(u+0x2c)+0x4c,en);foe=u;logf_("FOE %x at %d,%d",u,(int)R32(u+0x58),(int)R32(u+0x5c));break;}}
+  if(FILE*f=fopen("/tmp/hurt","r")){fclose(f);remove("/tmp/hurt");for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u}))if(R32(u+780)==me&&unit_class(u)==1&&unit_job(u)==0xf7d50){W32(R32(u+0x2c)+0xc,9);foe=u;}}
   if(foe&&n%40==0){std::string q;for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){uint32_t kb=R32(u+0x24);if(unit_job(u)==0xf7f3c)continue;char y[80];snprintf(y,80," | %x%s hp %d %d,%d",u&0xffff,R32(u+780)==me?"":"*",(int)R32(R32(u+0x2c)+0xc),(int)R32(u+0x58),(int)R32(u+0x5c));q+=y;for(uint32_t p=R32(kb+0x20);p<R32(kb+0x24)&&p<R32(kb+0x20)+40;p+=4){char z[12];snprintf(z,12," %x",R32(R32(p)));q+=z;}}logf_("FIGHT%s",q.c_str());}}
 #endif
 static void held_tick(CPU*c){
 #ifdef ROBO_TEST
   foe_probe(c);
 #endif
-  static uint32_t n=0;if(held.empty()||++n%8||!cmd_world())return;for(size_t i=0;i<held.size();){uint32_t u=unit_of(c,held[i].h);if(!u||unit_job(u)!=JOB_HELD){held.erase(held.begin()+(long)i);continue;}   // gone, or in Sergeant Payne's group now
-  if(held[i].medic){uint32_t p=R32(u+0x50);int dx=(int)(p>>16)-(int)(held[i].at>>16),dy=(int)(int16_t)p-(int)(int16_t)held[i].at;if(p==held[i].was)held[i].still++;else held[i].still=0;held[i].was=p;if((dx>=-1&&dx<=1&&dy>=-1&&dy<=1)||held[i].still>12){release(c,i);continue;}}i++;}}
+  static uint32_t n=0;n=g_new.on?ticks:n+1;if(held.empty()||n%8||!cmd_world())return;const uint32_t w=cmd_world();for(size_t i=0;i<held.size();){Held&h=held[i];uint32_t u=unit_of(c,h.h);if(!u||unit_job(u)!=JOB_HELD){held.erase(held.begin()+(long)i);continue;}   // gone, or in Sergeant Payne's group now
+  i++;if(!h.medic)continue;const uint32_t p=R32(u+0x50),kb=R32(u+0x24);const int px=(int)(p>>16),py=(int)(int16_t)p,ax=(int)(h.at>>16),ay=(int)(int16_t)h.at,far=std::max(abs(px-ax),abs(py-ay));const bool idle=R32(kb+0x24)-R32(kb+0x20)<=4;
+  if(p==h.was)h.still++;else h.still=0;h.was=p;if(!h.there){if(far<=1||h.still>12)h.there=true;else continue;}
+  if(!idle){if(far>12)walk(c,u,h.at,w),h.there=false;continue;}                       // healing, or on the way to somebody: not across the whole map
+  // the nearest wounded friend around its place
+  uint32_t best=0;int bd=1000;for(uint32_t q=call(c,0x52e7c,{w+700});q;q=call(c,0x52ee8,{w+700,q})){if(q==u||call(c,0x49158,{R32(q+780),h.owner})==1||(int)R32(R32(q+0x2c)+0xc)<=0)continue;uint32_t t=R32(q+0x50);int qx=(int)(t>>16),qy=(int)(int16_t)t;if(std::max(abs(qx-ax),abs(qy-ay))>9)continue;int d=std::max(abs(qx-px),abs(qy-py));if(d<bd&&call(c,0x50644,{R32(q+0x2c)})){bd=d;best=q;}}
+  if(best)call(c,0x24c24,{u,best,R32(w+0x134)});else if(far>3&&h.still>2)walk(c,u,h.at,w);}}
+// The route finder takes 64 requests at a time and refuses the rest. A refused robot asks again at once, is refused again, and so
+// on until the stack runs into other memory: with big armies the game crashed. After a few refusals it now stands for a moment
+static int askDepth=0;extern "C" void g_253e4(CPU*);OVERRIDE(253e4){if(askDepth>=3){A1=0x1000;call(c,0x42778,{A0,A1});return;}askDepth++;g_253e4(c);askDepth--;}
+// ---------------------------------------------------------------- room to stand
+// The original lets robots stand in one spot. Two that overlap are eased apart, a pixel at a time, onto ground they can walk on.
+// Those on their way are pushed three times slower than they walk, so nobody is kept from getting there.
+static bool walkable(CPU*c,int tx,int ty,uint32_t map){if(tx<0||ty<0)return false;static uint32_t o=0;if(!o)o=gmalloc(8);const uint32_t cell=(uint32_t)(uint16_t)tx<<16|(uint16_t)ty;W32(o,0);return call(c,0x45c44,{cell,map,o})&&R32(o)==cell;}
+static void spread(CPU*c){if(ticks%3||!cmd_world())return;const uint32_t w=cmd_world(),map=R32(w+0x134);struct P{uint32_t g;int x,y,px,py;};static std::vector<P> v;v.clear();static std::vector<int> next;static std::map<int,int> cell;cell.clear();
+  for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(unit_class(u)==3||(int)R32(R32(u+0x2c)+0xc)<=0)continue;uint32_t g=R32(u+0x28);v.push_back({g,(int)R32(g+0x24),(int)R32(g+0x28),0,0});}
+  const int DX=30,DY=24;next.assign(v.size(),-1);
+  for(size_t i=0;i<v.size();i++){P&a=v[i];const int cx=a.x/DX,cy=a.y/DY;for(int oy=-1;oy<=1;oy++)for(int ox=-1;ox<=1;ox++){auto f=cell.find((cy+oy)*4096+cx+ox);if(f==cell.end())continue;for(int k=f->second;k>=0;k=next[(size_t)k]){P&b=v[(size_t)k];int dx=a.x-b.x,dy=a.y-b.y;if(dx*dx*DY*DY+dy*dy*DX*DX>=DX*DX*DY*DY)continue;
+        if(!dx&&!dy){dx=i%3==0?1:i%3==1?-1:0;dy=i%2?1:-1;}int sx=dx>0?1:dx<0?-1:0,sy=dy>0?1:dy<0?-1:0;if(abs(dx)>3*abs(dy))sy=0;else if(abs(dy)>3*abs(dx))sx=0;a.px+=sx;a.py+=sy;b.px-=sx;b.py-=sy;}}
+    int key=cy*4096+cx;auto f=cell.find(key);next[i]=f==cell.end()?-1:f->second;cell[key]=(int)i;}
+  for(auto&a:v){int sx=a.px>0?1:a.px<0?-1:0,sy=a.py>0?1:a.py<0?-1:0;if(!sx&&!sy)continue;const int tx=a.x>>4,ty=a.y>>4;auto ok=[&](int x,int y){return((x>>4)==tx&&(y>>4)==ty)||walkable(c,x>>4,y>>4,map);};
+    int x=a.x+sx,y=a.y+sy;if(!ok(x,y)){if(sx&&ok(a.x+sx,a.y))y=a.y;else if(sy&&ok(a.x,a.y+sy))x=a.x;else continue;}
+    W32(a.g+0x24,(uint32_t)x);W32(a.g+0x28,(uint32_t)y);W32(a.g+0x48,(uint32_t)x);W32(a.g+0x4c,(uint32_t)y);W32(a.g+0x1c,(uint32_t)(x>>4)<<16|(uint16_t)(y>>4));}}
 static void letgo(CPU*c,uint32_t owner){for(size_t i=0;i<held.size();){uint32_t u=unit_of(c,held[i].h);if(u&&held[i].owner!=owner){i++;continue;}release(c,i);}}
 // a flag order: that player's robots go back to their squads
 HOOK(58638,58638){
@@ -311,7 +341,7 @@ extern "C" void g_af338(CPU*);OVERRIDE(af338){if(g_new.on&&R32(0x103948)){A1=A1*
   static int sp=-1;if(sp<0){const char*e=getenv("ROBO_SPEED");sp=e?atoi(e):1;}A1*=(uint32_t)sp;
 #endif
   }g_af338(c);}
-extern "C" void g_381c4(CPU*);OVERRIDE(381c4){g_381c4(c);held_tick(c);if(!g_new.on)return;ticks++;
+extern "C" void g_381c4(CPU*);OVERRIDE(381c4){askDepth=0;g_381c4(c);held_tick(c);if(!g_new.on)return;if(!testOld())spread(c);ticks++;
 #ifdef ROBO_TEST
   guards_tick();
 #endif

@@ -23,7 +23,7 @@ PC controls in a mission:
 | drag a box with the left mouse button | choose your fighting robots and heroes inside it (builders are left out); they get a green ring on the ground. The X at the right edge or Escape lets them go |
 | click one of your robots | choose just that one; its card with its health shows at the top right. A click anywhere else works as before |
 | right click | send the chosen robots there (they attack enemies they meet). With only a hero chosen, move the hero |
-| (sent robots) | they stay where they were sent until you put down an Action or Defend flag, then they go back to their squad. Medics only walk there and then go back to healing; sent at an enemy, they go back to healing at once. Sergeant Payne's group always moves as a whole |
+| (sent robots) | they stay where they were sent until you put down an Action or Defend flag, then they go back to their squad. Medics hold their place too and heal the wounded around it; sent at an enemy, they stay a little behind the others. Sergeant Payne's group always moves as a whole |
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
 | F9 | let the mouse leave the window / keep it inside |
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
@@ -67,6 +67,8 @@ Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged
 * Every map is built from a random seed out of one of the 18 originals, as large as the number of players needs
   (2 players: one and a half times the original area, 8: four times, 16: eight times). Left and right are exact mirror
   images; top and bottom match closely (objects cannot be drawn upside down). "Shuffle" makes another one.
+* "Computers: New AI / Classic AI" (the host's button under the map): the new computer player keeps making builders as it grows, runs up to four factories at once and marches on flags and enemies with its army; the classic one is the game's own.
+* Robots no longer stand on top of each other.
 * "Maps v3" (the host's button next to Shuffle, the default; it goes v3, v1, v2): every edge gets as many players as the others (one more at most), and every starting base is the same: the same pads and scrap heaps in the same places, the scrap tucked in beside the headquarters toward the edge. Up to 4 players start in the corners.
 * "Maps v2" (the host's button next to Shuffle): everybody starts at the edge of the map, the corners first, in a base like the original map's, walls and trees included. "Maps v1" spreads the starting places over the whole map as before. With 13 to 16 players on a wide enough map, v2 leaves the corners empty and puts four bases on every edge.
 * The unit limit starts as in the original and rises by 6 with every captured flag. There is no maximum.
