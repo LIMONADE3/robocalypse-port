@@ -106,9 +106,9 @@ static int lim[4];     // the map's own limits
 OVERRIDE(5823c){uint32_t v=A0+108;int w,h;lastField=now_ns();
   static uint64_t zt=0;uint64_t zn=now_ns();float zd=std::min(50e6f,(float)(zn-zt))/16.67e6f;zt=zn;
   if(g_zoom!=g_zoom_want){g_zoom+=(g_zoom_want-g_zoom)*(1-powf(.7f,zd));if(fabsf(g_zoom-g_zoom_want)<.004f)g_zoom=g_zoom_want;}
-  // PC: let the camera go a little past the map's edges, so that things in the corners are easy to click and not stuck under a panel
+  // let the camera go a little past the map's edges, so that things in the corners are easy to click and not stuck under a panel or button
   static uint32_t lv=0;static int pad[4];bool land=landscape(c);{bool ours=lv==v;for(int i=0;i<4&&ours;i++)ours=S32(v+16+4*i)==pad[i];if(!ours){for(int i=0;i<4;i++)lim[i]=S32(v+16+4*i);if(g_new.on&&g_new.cellsW>0){lim[2]=std::min(lim[2],lim[0]+g_new.cellsW*16);lim[3]=std::min(lim[3],lim[1]+g_new.cellsH*16);}}  /* the game rounds a map up to whole blocks of ground; past the made map it is only black */lv=v;}
-  fieldSize(c,w,h,false);{int ps=g_pc?panelSize():0;float mx=g_pc?ps+16.f:0,my=g_pc?(land?64.f:ps+16.f):0;float m=std::min((lim[2]-lim[0])/(w-mx),(lim[3]-lim[1])/(h-my/2));g_zoom_max=m>0?std::max(1.f,m):9;if(g_zoom>g_zoom_max)g_zoom=g_zoom_max; // never past the edges of the map
+  fieldSize(c,w,h,false);{int ps=g_pc?panelSize():0;float mx=g_pc?ps+16.f:40,my=g_pc?(land?64.f:ps+16.f):72;float m=std::min((lim[2]-lim[0])/(w-mx),(lim[3]-lim[1])/(h-my/2));g_zoom_max=m>0?std::max(1.f,m):9;if(g_zoom>g_zoom_max)g_zoom=g_zoom_max; // never past the edges of the map
     int qx=(int)ceilf(mx*g_zoom),qy=(int)ceilf(my*g_zoom);pad[0]=lim[0]-qx;pad[1]=lim[1]-qy;pad[2]=lim[2]+qx;pad[3]=lim[3]+qy;for(int i=0;i<4;i++)W32(v+16+4*i,pad[i]);}
   fieldSize(c,w,h);int r[8];for(int i=0;i<8;i++)r[i]=S32(v+4*i);
   if(r[2]>r[0]&&r[6]>r[4]&&(r[2]-r[0]!=w||r[3]-r[1]!=h||(!g_pc&&(r[0]<r[4]||r[1]<r[5]||r[2]>r[6]||r[3]>r[7])))){for(int k=0;k<2;k++){int n=k?h:w,a=(r[k]+r[2+k]-n)/2;if(a+n>r[6+k])a=r[6+k]-n;if(a<r[4+k])a=r[4+k];if(n>r[6+k]-r[4+k])a=r[4+k]-(n-(r[6+k]-r[4+k]))/2;W32(v+4*k,a);W32(v+8+4*k,a+n);}}
@@ -132,7 +132,7 @@ OVERRIDE(c3f5c){bool own=c->r[14]==0x58290;uint32_t out=A3,st=R32(A0+0x68);bool 
   static float rx=0,ry=0;float x=S32(out)*g_zoom+rx,y=S32(out+4)*g_zoom+ry;int ix=(int)x,iy=(int)y;rx=x-ix;ry=y-iy;W32(out,ix);W32(out+4,iy);}
 // battlefield drawing: same centre, scaled
 extern "C" void g_c885c(CPU*);extern "C" void g_9b2b8(CPU*);extern "C" void h_glTranslatef(CPU*);void gl_scale(float);void gl_world_begin(int,int,int,int,float);void gl_world_end();
-OVERRIDE(c885c){if(c->r[14]!=0x71f9c||(g_zoom==1&&!g_pc)){g_c885c(c);return;}
+OVERRIDE(c885c){if(c->r[14]!=0x71f9c){g_c885c(c);return;}
   uint32_t p=A1,m=A2;int zw,zh,w,h;fieldSize(c,zw,zh);fieldSize(c,w,h,false);float dx=S32(p)-S32(m)-(zw-w)/2.f,dy=S32(p+4)-S32(m+4)-(zh-h)/2.f;
   gl_world_begin(panelR[0],panelR[1],panelR[2]-panelR[0],panelR[3]-panelR[1],g_zoom);
   A1=A2;g_c885c(c);gl_scale(1/g_zoom);A0=f2u_(dx);A1=f2u_(dy);A2=0;h_glTranslatef(c);}
@@ -145,7 +145,7 @@ OVERRIDE(c0800){uint32_t v=A0,p=A1,ang=A2;memcpy(G+0x10d794,G+v,16);int zw,zh;fi
   uint32_t o=R32(0x10b7ac);CPU sv=*c;c->r[13]=sp-64;call(c,R32(R32(o)+0x1c),{o,sp});*c=sv;}
 extern "C" void g_c0890(CPU*);float g_fxscale=0; // gl.cpp shrinks right after the renderer's own rotation
 OVERRIDE(c0890){g_fxscale=1/g_zoom;g_c0890(c);g_fxscale=0;
-  if(g_pc&&mission()){static bool art=false;if(!art){art=true;std::vector<uint8_t> b;if(ui_picture(6,0,0,480,480,512,512,b)){for(size_t i=0;i<b.size();i+=4){float g=(b[i]*.3f+b[i+1]*.59f+b[i+2]*.11f);static const float T[3]={17,27,36};for(int k=0;k<3;k++)b[i+k]=(uint8_t)std::min(255.f,T[k]*.62f+(b[i+k]*.4f+g*.6f)*.38f);b[i+3]=255;}gl_edge_art(0,b.data(),512,512);}if(ui_picture(136,0,128,11,160,16,256,b))gl_edge_art(1,b.data(),16,256);}
+  if(mission()){static bool art=false;if(!art){art=true;std::vector<uint8_t> b;if(ui_picture(6,0,0,480,480,512,512,b)){for(size_t i=0;i<b.size();i+=4){float g=(b[i]*.3f+b[i+1]*.59f+b[i+2]*.11f);static const float T[3]={17,27,36};for(int k=0;k<3;k++)b[i+k]=(uint8_t)std::min(255.f,T[k]*.62f+(b[i+k]*.4f+g*.6f)*.38f);b[i+3]=255;}gl_edge_art(0,b.data(),512,512);}if(ui_picture(136,0,128,11,160,16,256,b))gl_edge_art(1,b.data(),16,256);}
     uint32_t v=mission()+160;if(lim[2]>lim[0]&&lim[3]>lim[1])gl_edge((float)(S32(v)-lim[0]),(float)(S32(v+4)-lim[1]),(float)(S32(v+8)-S32(v)),(float)(S32(v+12)-S32(v+4)),(float)(lim[2]-lim[0]),(float)(lim[3]-lim[1]));}
   gl_world_end();}
 // touch on the battlefield -> map position
@@ -157,7 +157,7 @@ float g_camx=0,g_camy=0;
 // Bubbles keep their size compared with the characters: they grow and shrink with the battlefield around the tip of their tail.
 // At the zoom a game starts with they are as large as they always were.
 static float bubX=0,bubY=0,bubOx=0,bubOy=0;extern float g_bubble;float g_bubble=1.3f;void gl_about(float x,float y,float fx,float fy,float s);void gl_about_end();
-extern "C" void g_bf70c(CPU*);OVERRIDE(bf70c){if((!g_pc&&g_zoom==1)||!R8(A0+4)||R8(A0+5)){g_bf70c(c);return;}float s=!g_pc?1/g_zoom:g_bubble>0?g_bubble/g_zoom:1;gl_about(bubOx,bubOy,bubX,bubY,s);g_bf70c(c);gl_about_end();}
+extern "C" void g_bf70c(CPU*);OVERRIDE(bf70c){if(!R8(A0+4)||R8(A0+5)){g_bf70c(c);return;}float s=!g_pc?1/g_zoom:g_bubble>0?g_bubble/g_zoom:1;gl_about(bubOx,bubOy,bubX,bubY,s);g_bf70c(c);gl_about_end();}
 // speech bubble: the game gives its place measured from the top left of the visible map. Shrink with the zoom, and in
 // landscape add the same correction the panel's other contents get (see bcf4c).
 extern "C" void g_bf650(CPU*);
