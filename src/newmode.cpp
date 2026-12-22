@@ -291,10 +291,31 @@ static void held_tick(CPU*c){
 // on until the stack runs into other memory: with big armies the game crashed. After a few refusals it now stands for a moment
 static int askDepth=0;extern "C" void g_253e4(CPU*);OVERRIDE(253e4){if(askDepth>=3){A1=0x1000;call(c,0x42778,{A0,A1});return;}askDepth++;g_253e4(c);askDepth--;}
 // ---------------------------------------------------------------- room to stand
-// The original lets robots stand in one spot. Two that overlap are eased apart, a pixel at a time, onto ground they can walk on.
-// Those on their way are pushed three times slower than they walk, so nobody is kept from getting there.
+// The original lets robots stand in one spot. Those that stand and overlap are eased apart, a pixel at a time, onto ground they can
+// walk on. Those that walk drift into lanes of their own: the robot and the spot it is heading for move together (the game keeps
+// a side step for each robot, at +0x40), so it goes on in the same direction and its walk is not interrupted; and one that walks
+// right behind another goes a little slower. Nobody is pushed by somebody passing through.
 static bool walkable(CPU*c,int tx,int ty,uint32_t map){if(tx<0||ty<0)return false;static uint32_t o=0;if(!o)o=gmalloc(8);const uint32_t cell=(uint32_t)(uint16_t)tx<<16|(uint16_t)ty;W32(o,0);return call(c,0x45c44,{cell,map,o})&&R32(o)==cell;}
-static void spread(CPU*c){if(ticks%3||!cmd_world())return;const uint32_t w=cmd_world(),map=R32(w+0x134);struct P{uint32_t g;int x,y,px,py;};static std::vector<P> v;v.clear();static std::vector<int> next;static std::map<int,int> cell;cell.clear();
+static void spread(CPU*c){if(ticks%3||!cmd_world())return;const uint32_t w=cmd_world(),map=R32(w+0x134);struct P{uint32_t g;int x,y,px,py,sx,sy;bool walk,hold;};static std::vector<P> v;v.clear();static std::vector<int> next;static std::map<int,int> cell;cell.clear();
+  auto sign=[](int d){return d>0?1:d<0?-1:0;};
+  for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(unit_class(u)==3||(int)R32(R32(u+0x2c)+0xc)<=0)continue;uint32_t g=R32(u+0x28);P p={g,(int)R32(g+0x24),(int)R32(g+0x28),0,0,0,0,R8(g+0x2c)!=0,false};
+    if(p.walk){uint32_t t=R32(g+0x20);p.sx=sign((int)(t>>16)*16+8+(int)R32(g+0x40)-p.x);p.sy=sign((int)(int16_t)t*16+8+(int)R32(g+0x44)-p.y);}v.push_back(p);}
+  const int DX=28,DY=22;next.assign(v.size(),-1);
+  for(size_t i=0;i<v.size();i++){P&a=v[i];const int cx=a.x/DX,cy=a.y/DY;for(int oy=-1;oy<=1;oy++)for(int ox=-1;ox<=1;ox++){auto f=cell.find((cy+oy)*4096+cx+ox);if(f==cell.end())continue;for(int k=f->second;k>=0;k=next[(size_t)k]){P&b=v[(size_t)k];int dx=a.x-b.x,dy=a.y-b.y;const int far=dx*dx*DY*DY+dy*dy*DX*DX,all=DX*DX*DY*DY;if(far>=all)continue;
+        const bool still=!a.walk&&!b.walk;if(still&&far*4>=all*3)continue;        // close enough to fine: leave them be instead of shuffling for ever
+        const int along=a.sx*b.sx+a.sy*b.sy;if(a.walk&&b.walk&&along>0){int q=dx*(a.sx+b.sx)+dy*(a.sy+b.sy);if(q<0)a.hold=true;else if(q>0)b.hold=true;else a.hold=true;}
+        if(!dx&&!dy){dx=i%3==0?1:i%3==1?-1:0;dy=i%2?1:-1;}int sx=sign(dx),sy=sign(dy);if(abs(dx)>3*abs(dy))sy=0;else if(abs(dy)>3*abs(dx))sx=0;
+        if(still||a.walk){a.px+=sx;a.py+=sy;}if(still||b.walk){b.px-=sx;b.py-=sy;}}}
+    int key=cy*4096+cx;auto f=cell.find(key);next[i]=f==cell.end()?-1:f->second;cell[key]=(int)i;}
+  for(auto&a:v){int sx=sign(a.px),sy=sign(a.py);const uint32_t g=a.g;
+    if(a.walk){if(ticks%6)continue;int ox=(int)R32(g+0x40),oy=(int)R32(g+0x44);if(abs(ox+sx)>7)sx=0;if(abs(oy+sy)>7)sy=0;W32(g+0x40,(uint32_t)(ox+sx));W32(g+0x44,(uint32_t)(oy+sy));
+      if(a.hold&&ticks%12==0){sx-=a.sx;sy-=a.sy;}W32(g+0x24,(uint32_t)(a.x+sx));W32(g+0x28,(uint32_t)(a.y+sy));continue;}
+    if(!sx&&!sy)continue;const int tx=a.x>>4,ty=a.y>>4;auto ok=[&](int x,int y){return((x>>4)==tx&&(y>>4)==ty)||walkable(c,x>>4,y>>4,map);};
+    int x=a.x+sx,y=a.y+sy;if(!ok(x,y)){if(sx&&ok(a.x+sx,a.y))y=a.y;else if(sy&&ok(a.x,a.y+sy))x=a.x;else continue;}
+    W32(g+0x24,(uint32_t)x);W32(g+0x28,(uint32_t)y);W32(g+0x48,(uint32_t)x);W32(g+0x4c,(uint32_t)y);W32(g+0x1c,(uint32_t)(x>>4)<<16|(uint16_t)(y>>4));
+    W32(g+0x40,(uint32_t)std::max(-7,(x&15)-8));W32(g+0x44,(uint32_t)std::max(-7,(y&15)-8));}}      // it walks off beside the line of the others, not back onto it
+#ifdef ROBO_TEST
+static void spread_old(CPU*c){if(ticks%3||!cmd_world())return;const uint32_t w=cmd_world(),map=R32(w+0x134);struct P{uint32_t g;int x,y,px,py;};static std::vector<P> v;v.clear();static std::vector<int> next;static std::map<int,int> cell;cell.clear();
   for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(unit_class(u)==3||(int)R32(R32(u+0x2c)+0xc)<=0)continue;uint32_t g=R32(u+0x28);v.push_back({g,(int)R32(g+0x24),(int)R32(g+0x28),0,0});}
   const int DX=30,DY=24;next.assign(v.size(),-1);
   for(size_t i=0;i<v.size();i++){P&a=v[i];const int cx=a.x/DX,cy=a.y/DY;for(int oy=-1;oy<=1;oy++)for(int ox=-1;ox<=1;ox++){auto f=cell.find((cy+oy)*4096+cx+ox);if(f==cell.end())continue;for(int k=f->second;k>=0;k=next[(size_t)k]){P&b=v[(size_t)k];int dx=a.x-b.x,dy=a.y-b.y;if(dx*dx*DY*DY+dy*dy*DX*DX>=DX*DX*DY*DY)continue;
@@ -303,6 +324,11 @@ static void spread(CPU*c){if(ticks%3||!cmd_world())return;const uint32_t w=cmd_w
   for(auto&a:v){int sx=a.px>0?1:a.px<0?-1:0,sy=a.py>0?1:a.py<0?-1:0;if(!sx&&!sy)continue;const int tx=a.x>>4,ty=a.y>>4;auto ok=[&](int x,int y){return((x>>4)==tx&&(y>>4)==ty)||walkable(c,x>>4,y>>4,map);};
     int x=a.x+sx,y=a.y+sy;if(!ok(x,y)){if(sx&&ok(a.x+sx,a.y))y=a.y;else if(sy&&ok(a.x,a.y+sy))x=a.x;else continue;}
     W32(a.g+0x24,(uint32_t)x);W32(a.g+0x28,(uint32_t)y);W32(a.g+0x48,(uint32_t)x);W32(a.g+0x4c,(uint32_t)y);W32(a.g+0x1c,(uint32_t)(x>>4)<<16|(uint16_t)(y>>4));}}
+static void spread_stat(CPU*c){static std::map<uint32_t,std::array<int,4>> was;static std::map<uint32_t,std::array<int,2>> go;static long blips=0,walk=0,turns=0,flips=0,pairs=0,near=0,slid=0;const uint32_t w=cmd_world();if(!w)return;std::vector<std::array<int,3>> v;
+  for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(unit_class(u)==3||(int)R32(R32(u+0x2c)+0xc)<=0)continue;uint32_t g=R32(u+0x28);int d=(int)R32(g+0x10),m=R8(g+0x2c);v.push_back({(int)R32(g+0x24),(int)R32(g+0x28),m});auto&o=was[u];auto&z=go[u];if(m&&!z[0]&&ticks-z[1]<10)blips++;if(!m&&z[0])z[1]=ticks;z[0]=m;if(m){walk++;if(o[0]!=d){turns++;if(ticks-o[1]<8)flips++;o[1]=ticks;o[0]=d;}}else if(o[2]!=v.back()[0]||o[3]!=v.back()[1])slid++;o[2]=v.back()[0];o[3]=v.back()[1];}
+  if(ticks%10==0)for(size_t i=0;i<v.size();i++)for(size_t k=0;k<i;k++){int dx=abs(v[i][0]-v[k][0]),dy=abs(v[i][1]-v[k][1]);if(dx<28&&dy<22){near++;if(dx<12&&dy<10)pairs++;}}
+  if(ticks%300==0)logf_("STAT tick %d robots %d: walked %ld, turns %ld per 1000, quick turns %ld per 1000, on top of each other %ld, close %ld, slid while standing %ld, short stops %ld",(int)ticks,(int)v.size(),walk,turns*1000/std::max(1l,walk),flips*1000/std::max(1l,walk),pairs,near,slid,blips);}
+#endif
 static void letgo(CPU*c,uint32_t owner){for(size_t i=0;i<held.size();){uint32_t u=unit_of(c,held[i].h);if(u&&held[i].owner!=owner){i++;continue;}release(c,i);}}
 // a flag order: that player's robots go back to their squads
 HOOK(58638,58638){
@@ -341,7 +367,11 @@ extern "C" void g_af338(CPU*);OVERRIDE(af338){if(g_new.on&&R32(0x103948)){A1=A1*
   static int sp=-1;if(sp<0){const char*e=getenv("ROBO_SPEED");sp=e?atoi(e):1;}A1*=(uint32_t)sp;
 #endif
   }g_af338(c);}
-extern "C" void g_381c4(CPU*);OVERRIDE(381c4){askDepth=0;g_381c4(c);held_tick(c);if(!g_new.on)return;if(!testOld())spread(c);ticks++;
+extern "C" void g_381c4(CPU*);OVERRIDE(381c4){askDepth=0;g_381c4(c);held_tick(c);if(!g_new.on)return;
+#ifdef ROBO_TEST
+  if(getenv("SPREADSTAT"))spread_stat(c);if(getenv("OLDSPREAD")){spread_old(c);ticks++;return;}
+#endif
+  if(!testOld())spread(c);ticks++;
 #ifdef ROBO_TEST
   guards_tick();
 #endif
