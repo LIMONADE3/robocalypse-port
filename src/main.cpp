@@ -86,6 +86,9 @@ static float hz(){static float h=60;static uint64_t at=0;if(now_ns()-at>20000000
 #endif
   }return h;}
 static bool pointerMoved();static void present(bool fresh);static uint64_t shown=0;int plat_smooth(uint64_t nextFrame){static uint64_t rest=0;static float avg=0;static bool extra=false;static uint64_t was=0;bool field=cam_live()&&!ui_active();if(!PC||hz()<70||(!field&&!pointerMoved())){extra=false;return 0;}
+#ifdef ROBO_TEST
+  if(getenv("ROBO_EXTRA")){static bool odd=false;odd=!odd;if(odd&&field){if(getenv("HOTLOG"))logf_("EXTRA");return 1;}return 0;}
+#endif
   // a computer too slow for this keeps to the game's own frames: the battle itself must not slow down
   if(extra){float q=(shown-was)/1e9f*hz();avg+=(std::min(q,6.f)-avg)*.05f;if(g_verbose){static int n=0;if(++n%100==0)logf_("extra pictures: %.2f screen periods each",avg);}if(avg>std::max(1.6f,.0125f*hz())){if(g_verbose)logf_("too slow for extra pictures: %.2f",avg);rest=now_ns()+20000000000ull;avg=0;extra=false;}}if(now_ns()<rest)return false;uint64_t p=(uint64_t)(1e9/hz()),n=now_ns();
   static bool own=false;static float quick=1;static uint64_t next=0;if(extra&&!own){quick+=(std::min((shown-was)/(float)p,2.f)-quick)*.03f;if(quick<.6f){own=true;if(g_verbose)logf_("no vertical sync");}} // no vertical sync: keep the pace ourselves
@@ -134,7 +137,11 @@ static bool boxDown=false,boxing=false;static float boxA[2],boxB[2],tapAt[2];sta
 static bool onField(CPU*c,float x,float y){int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);return field_free(c,bx,by);}
 static void toGame(float x,float y,float&gx,float&gy){int w,h;winsize(&w,&h);float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);gx=(x-x0)/u;gy=(y-y0)/u;}
 static void tap(CPU*c,float x,float y){tp(c,0,x,y);tapAt[0]=x;tapAt[1]=y;tapUp=now_ns()+50000000ull;}
-bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_marks(c,marks);if(PC)key_labels(c,labels);SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
+bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>=tapUp){tapUp=0;tp(c,3,tapAt[0],tapAt[1]);}if(PC)chosen_marks(c,marks);if(PC)key_labels(c,labels);
+#ifdef ROBO_TEST
+  if(getenv("HOTLOG")){std::string q;for(auto&l:labels){char z[40];snprintf(z,40," %s@%.0f,%.0f",l.first.c_str(),l.second[0],l.second[1]);q+=z;}logf_("STATE cursor %d keys%s",cursorKind,q.c_str());}
+#endif
+  SDL_Event e;while(SDL_PollEvent(&e)){switch(e.type){
     case SDL_QUIT:quit=true;break;
     case SDL_MOUSEWHEEL:if(PC){float mx,my;mousepos(mx,my);wheel(c,(float)(e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-e.wheel.y:e.wheel.y),mx,my);}break;
     case SDL_WINDOWEVENT:if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)release();break;

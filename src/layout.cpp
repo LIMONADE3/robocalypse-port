@@ -222,10 +222,17 @@ void dbg_info(){uint32_t m=mission(),ui=m+0x2f0c+36;logf_("mission %x state %d n
 // ---------------------------------------------------------------- what is under the mouse
 void gl_where(float x,float y,float&bx,float&by);
 struct Hot{float x0,y0,x1,y1;uint32_t b,top;};static std::vector<Hot> hot,hotNext;
-extern "C" void g_bb0e0(CPU*);OVERRIDE(bb0e0){if(g_pc){uint32_t b=A0;if(R8(b+0x34)&&R32(b+0x28)){const char*n=gs(R32(b+0x28));if(!strcmp(n,"Action"))flagKind=CUR_ACTION;else if(!strcmp(n,"Defend"))flagKind=CUR_DEFEND;}Hot h;gl_where((float)S32(b+4),(float)S32(b+8),h.x0,h.y0);gl_where((float)S32(b+12),(float)S32(b+16),h.x1,h.y1);if(h.x0>h.x1)std::swap(h.x0,h.x1);if(h.y0>h.y1)std::swap(h.y0,h.y1);h.b=b;h.top=0;if(!R8(b+0x24))hotNext.push_back(h);}g_bb0e0(c);}
+// On fast screens the field is drawn again between two of the game's frames. The game shows the last picture and then draws the next,
+// an extra one is drawn and then shown: counting its buttons too gave a list with everything twice, then an empty one
+bool g_extra=false;
+extern "C" void g_bb0e0(CPU*);OVERRIDE(bb0e0){if(g_pc){uint32_t b=A0;if(R8(b+0x34)&&R32(b+0x28)){const char*n=gs(R32(b+0x28));if(!strcmp(n,"Action"))flagKind=CUR_ACTION;else if(!strcmp(n,"Defend"))flagKind=CUR_DEFEND;}Hot h;gl_where((float)S32(b+4),(float)S32(b+8),h.x0,h.y0);gl_where((float)S32(b+12),(float)S32(b+16),h.x1,h.y1);if(h.x0>h.x1)std::swap(h.x0,h.x1);if(h.y0>h.y1)std::swap(h.y0,h.y1);h.b=b;h.top=0;if(!R8(b+0x24)&&!g_extra)hotNext.push_back(h);}g_bb0e0(c);}
 // the box in the options ("Vibration" in the original): the first of its two pictures, the one with the tick
 bool cursor_wanted(){uint32_t s=R32(0x10390c);return !s||R8(s+9)==0;}
-void hover_frame(){hot.swap(hotNext);hotNext.clear();}
+void hover_frame(){if(g_extra)return;hot.swap(hotNext);hotNext.clear();
+#ifdef ROBO_TEST
+  if(getenv("HOTLOG")){std::string q;for(auto&h:hot){Win*w=winof(R32(h.b+0x30));uint32_t n=R32(h.b+0x28);char z[90];snprintf(z,90," %s/%s@%.0f,%.0f",w?w->name.c_str():"-",n?gs(n):"-",h.x0,h.y0);q+=z;}logf_("HOT %zu%s",hot.size(),q.c_str());}
+#endif
+}
 // bx,by on the game's own screen, wx,wy from the window's corner, both in game units
 int hover(CPU*c,float bx,float by,float wx,float wy){if(hot.empty()&&!live())return CUR_ARROW;bool l=live();std::string top;if(!hot.empty()){Win*w=winof(R32(hot.back().b+0x30));if(w)top=w->name;}
   int panel=-1;if(l){for(int i=2;i>=0&&panel<0;i--){if(i==2&&!paused())continue;Place r=place(i);bool in=bx>=r.x&&by>=r.y&&bx<r.x+r.w*r.s&&by<r.y+r.h*r.s;if(i==0&&in)in=landscape_?bx>=g_lw-r.cut:by<r.cut;if(in)panel=i;}}
