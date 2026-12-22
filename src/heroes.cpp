@@ -40,7 +40,7 @@ extern "C" void g_368fc(CPU*);OVERRIDE(368fc){if(ours&&(A1==7||A1==13))A1=1;g_36
 extern "C" void g_9024(CPU*);OVERRIDE(9024){const uint32_t u=A0;leader_shout(c,u);A0=u;g_9024(c);}
 extern "C" void g_96cc(CPU*);OVERRIDE(96cc){const uint32_t e=A0,u=A1;auto v=around(c,u);say(c,"before",u);
   if(take(handle(c,u))){std::vector<uint32_t> w;for(uint32_t q:v)if((int)R32(stats(q)+0xc)<maxHP(q))w.push_back(q);std::stable_sort(w.begin(),w.end(),[](uint32_t a,uint32_t b){return (int)R32(stats(a)+0xc)<(int)R32(stats(b)+0xc);});if(w.size()>(size_t)MANY)w.resize(MANY);w.push_back(u);
-    for(uint32_t q:w){const uint32_t s=stats(q);const int hp=(int)R32(s+0xc),m=maxHP(q);if(hp>=m)continue;W32(s+0xc,(uint32_t)std::min(m,hp+HEAL));healed.push_back({handle(c,q),now(q)+6000});}}
+    for(uint32_t q:w){const uint32_t s=stats(q);if((int)R32(s+0xc)>=maxHP(q))continue;call(c,0x504e8,{s,q,HEAL});   /* the medics' way: up to the full mark, and the bar above it follows */healed.push_back({handle(c,q),now(q)+6000});}}
   else{const uint32_t much=levelled(u,0x5c,12),time=levelled(u,0x58,12);call(c,0x4ff3c,{stats(u),much,time});int n=0;for(uint32_t q:v)if(n<MANY&&unit_class(q)==1){call(c,0x4ff3c,{stats(q),much,time});n++;}}
   say(c,"after",u);call(c,0x427e4,{e,u,0});}
 extern "C" void g_9b00(CPU*);OVERRIDE(9b00){const uint32_t e=A0,u=A1;if(!take(handle(c,u))){A0=e;A1=u;g_9b00(c);return;}

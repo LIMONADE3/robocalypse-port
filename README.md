@@ -37,7 +37,7 @@ PC controls in a mission:
 
 The unit panel (top right) and the map (bottom left) lie on top of the battlefield, and the camera can go a little past the map edges; `panels=` in `robocalypse.ini` sets their size.
 The game draws its own pointer, which shows what a click would do: a hand on buttons and your own things, a wrench on your empty pads, an eye on things you can only look at,
-a red crosshair on enemies when a hero is chosen or while you place an Action flag, the arrow or shield while you place Action or Defend, four arrows on the map. It moves at the full rate of the screen. The mouse stays inside the window while the game is in front (Alt+Tab frees it).
+a red crosshair on enemies when a hero or a group is chosen or while you place an Action flag, the arrow or shield while you place Action or Defend, four arrows on the map. It moves at the full rate of the screen. The mouse stays inside the window while the game is in front (Alt+Tab frees it).
 Options -> Hotkeys changes any of these keys; they are kept in `hotkeys.txt` in the save folder.
 
 The "Cursor" box in Options (it says "Vibration" on phones) switches back to the normal Windows pointer; `cursor=windows` in `robocalypse.ini` does too, and `lockmouse=0` lets the mouse leave the window.
@@ -95,13 +95,14 @@ Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged
 * Every map is built from a random seed out of one of the 18 originals, as large as the number of players needs
   (2 players: one and a half times the original area, 8: four times, 16: eight times). Left and right are exact mirror
   images; top and bottom match closely (objects cannot be drawn upside down). "Shuffle" makes another one.
-* "Computers: New AI / Classic AI" (the host's button under the map): the new computer player keeps making builders as it grows, runs up to four factories at once and marches on flags and enemies with its army; the classic one is the game's own.
+* "Computers: New AI / Classic AI" (the host's button under the map): the new computer player keeps making builders as it grows, fills its building pads with factories, picks its heroes at random, sends small parties to flags nobody holds and marches on its enemies with the rest. When the scrap at home runs out it builds a resource bank next to scrap elsewhere, and pulls a bank down once nothing is left around it; the classic one is the game's own.
 * Robots no longer stand on top of each other: standing ones ease apart, walking ones drift into lanes side by side.
 * "Maps v3" (the host's button next to Shuffle, the default; it goes v3, v1, v2): every edge gets as many players as the others (one more at most), and every starting base is the same: the same pads and scrap heaps in the same places, the scrap tucked in beside the headquarters toward the edge. Up to 4 players start in the corners.
 * "Maps v2" (the host's button next to Shuffle): everybody starts at the edge of the map, the corners first, in a base like the original map's, walls and trees included. "Maps v1" spreads the starting places over the whole map as before. With 13 to 16 players on a wide enough map, v2 leaves the corners empty and puts four bases on every edge.
 * The unit limit starts as in the original and rises by 6 with every captured flag. There is no maximum.
 * Every starting base has the same 3 to 5 building pads and the same 3 or 4 scrap heaps, and never a battery. The first neutral flag on
   the way out of each base always has one. Whoever holds the flag is paid its batteries automatically.
+* Everybody's builders look at the scrap and batteries nearest to a headquarters or resource bank first (on large maps they used to miss them).
 * Teams: tap "No team" in the lobby to pick team 1 to 4 (the host also picks for computers). Team mates start on the same side of the
   map, see what the others see and win together; whoever loses the headquarters stays in the battle until the whole team is beaten.
 * The building pads of a base belong to whoever holds its flag, so a conquered base can be built on.

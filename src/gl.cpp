@@ -88,8 +88,12 @@ void gl_panel(bool on,float nx,float ny,float tx,float ty,float s,bool clip){pnC
 H(h_glScissor){scL[0]=A0;scL[1]=A1;scL[2]=A2;scL[3]=A3;if(pnOn&&!pnClip){A0=A1=0;A2=DW;A3=DH;}else if(pnOn){F x=(F)(int32_t)A0,h=(F)(int32_t)A3,y=DH-(int32_t)A1-h,w=(F)(int32_t)A2;F X=pnT[0]+(x-pnN[0])*pnS,Y=pnT[1]+(y-pnN[1])*pnS;I x0=(I)floorf(X),y0=(I)floorf(Y),x1=(I)ceilf(X+w*pnS),y1=(I)ceilf(Y+h*pnS);A0=x0;A1=DH-y1;A2=x1-x0;A3=y1-y0;}
   I r[4];pxrect(A0,A1,A2,A3,r);if(r[2]<0)r[2]=0;if(r[3]<0)r[3]=0;pScissor(r[0],r[1],r[2],r[3]);} H(h_glViewport){vpL[0]=A0;vpL[1]=A1;vpL[2]=A2;vpL[3]=A3;I r[4];pxrect(A0,A1,A2,A3,r);pViewport(r[0],r[1],r[2],r[3]);}
 H(h_glTexEnvi){pTexEnvi(A0,A1,A2);} H(h_glTexEnvx){if(A1==0x8573||A1==0xD1C)pTexEnvf(A0,A1,FX(A2));else pTexEnvi(A0,A1,A2);} H(h_glTexEnvxv){F v[4];for(int i=0;i<4;i++)v[i]=FX(R32(A2+4*i));pTexEnvfv(A0,A1,v);}
-H(h_glTexParameteri){uint32_t v=A2;if(A1==0x2802||A1==0x2803)if(v==0x2900)v=0x812F;pTexParameteri(A0,A1,v);}
-H(h_glTexImage2D){uint32_t p=arg(c,8);pTexImage2D(A0,A1,A2,A3,arg(c,4),0,arg(c,6),arg(c,7),p?G+p:0);}
+static std::vector<uint32_t> fineTex;std::vector<uint8_t> flag_sheet();bool flag_sheet_is(const uint8_t*,int,int);
+H(h_glTexParameteri){uint32_t v=A2;if(A1==0x2801&&!fineTex.empty()){I o;pGetIntegerv(0x8069,&o);for(uint32_t t:fineTex)if(t==(uint32_t)o)v=0x2703;}if(A1==0x2802||A1==0x2803)if(v==0x2900)v=0x812F;pTexParameteri(A0,A1,v);}
+H(h_glTexImage2D){uint32_t p=arg(c,8);
+  // the sheet with the action, defend and clear buttons goes up in a finer version, with smaller copies for small windows
+  if(p&&A1==0&&A3==512&&arg(c,4)==256&&arg(c,7)==0x8033&&flag_sheet_is(G+p,512,256)){int w=2048,h=1024;auto b=flag_sheet();if(b.size()==(size_t)w*h*4){I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);if(std::find(fineTex.begin(),fineTex.end(),(uint32_t)o)==fineTex.end())fineTex.push_back((uint32_t)o);for(int l=0;;l++){pTexImage2D(0xDE1,l,0x1908,w,h,0,0x1908,0x1401,b.data());if(w==1&&h==1)break;const int W=std::max(1,w/2),H=std::max(1,h/2);std::vector<uint8_t> n((size_t)W*H*4);for(int y=0;y<H;y++)for(int x=0;x<W;x++){int s[4]={0,0,0,0},e[3]={0,0,0};for(int j=0;j<2;j++)for(int i=0;i<2;i++){const uint8_t*q=&b[4*((size_t)std::min(h-1,y*2+j)*w+std::min(w-1,x*2+i))];for(int k=0;k<3;k++){s[k]+=q[k]*q[3];e[k]+=q[k];}s[3]+=q[3];}uint8_t*d=&n[4*((size_t)y*W+x)];for(int k=0;k<3;k++)d[k]=(uint8_t)(s[3]?s[k]/s[3]:e[k]/4);d[3]=(uint8_t)(s[3]/4);}b.swap(n);w=W;h=H;}pTexParameteri(0xDE1,0x2801,0x2703);pPixelStorei(0xCF5,al);return;}}
+pTexImage2D(A0,A1,A2,A3,arg(c,4),0,arg(c,6),arg(c,7),p?G+p:0);}
 // ---- PVRTC
 struct Px{int r,g,b,a;};
 static void blk(uint32_t w,Px&a,Px&b){if(w&0x8000){a={(int)(w>>10&31),(int)(w>>5&31),(int)((w>>1&15)<<1|(w>>4&1)),15};}else{int r=w>>8&15,g=w>>4&15,l=w>>1&7;a={r<<1|r>>3,g<<1|g>>3,l<<2|l>>1,(int)(w>>12&7)<<1};}

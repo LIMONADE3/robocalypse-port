@@ -240,23 +240,24 @@ void hover_frame(){if(g_extra)return;hot.swap(hotNext);hotNext.clear();
 #endif
 }
 // bx,by on the game's own screen, wx,wy from the window's corner, both in game units
+static std::vector<uint32_t> chosen;   // robots chosen by a box or a click, by handle
 int hover(CPU*c,float bx,float by,float wx,float wy){if(hot.empty()&&!live())return CUR_ARROW;bool l=live();std::string top;if(!hot.empty())top=hot.back().win;
   int panel=-1;if(l){for(int i=2;i>=0&&panel<0;i--){if(i==2&&!paused())continue;Place r=place(i);bool in=bx>=r.x&&by>=r.y&&bx<r.x+r.w*r.s&&by<r.y+r.h*r.s;if(i==0&&in)in=landscape_?bx>=g_lw-r.cut:by<r.cut;if(in)panel=i;}}
   for(size_t i=hot.size();i--;){auto&h=hot[i];const std::string&nm=h.win;if(l?paused()&&nm.compare(0,10,"PausePanel"):nm!=top)continue;if(l&&panel>=0&&!nm.empty()&&nm.compare(0,10,"PausePanel")&&nm!="InfoPanel")continue;if(bx>=h.x0&&bx<h.x1&&by>=h.y0&&by<h.y1)return CUR_HAND;}
   if(!l||paused()||talking(c))return CUR_ARROW;if(panel>=0)return panel==1?CUR_MOVE:CUR_ARROW;
   uint32_t m=mission(),st=R32(m+0x12a68),vt=st?R32(st):0;if(vt<0xf7000||vt>0xfc000)return CUR_ARROW;
-  // the red target only means "attack this": while placing an attack flag, or with a hero chosen
+  // the red target only means "attack this": while placing an attack flag, or with a hero or a group chosen
   const bool placing=vt==0xf8a64,hero=vt==0xf89f4;const int none=placing?flagKind:CUR_ARROW;
 #ifdef ROBO_TEST
   if(g_verbose){static uint32_t k=0;if(k!=vt)logf_("pointer state %x",k=vt);}
 #endif
   uint32_t v=m+160;float W=g_lh,H=g_lw,cx,cy;if(!landscape_)std::swap(W,H);viewCentre(v,cx,cy);int X=(int)lrintf(cx+(wx-W/2)*g_zoom),Y=(int)lrintf(cy+(wy-H/2)*g_zoom);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return none;
   static uint32_t t=0;if(!t)t=gmalloc(32);call(c,0x5602c,{st,(uint32_t)X,(uint32_t)Y,t});uint32_t me=call(c,0x41c54,{}),u=R32(t),b=R32(t+8),d=R32(t+16),p=R32(t+24),own=u?R32(u+780):b?R32(b+48):p?R32(p+40):0;
-  const bool enemy=own&&own!=me&&(u||b)&&call(c,0x49158,{me,own})==1;if(enemy&&(hero||(placing&&flagKind==CUR_ACTION)))return CUR_ENEMY;
+  const bool enemy=own&&own!=me&&(u||b)&&call(c,0x49158,{me,own})==1;if(enemy&&(hero||(!chosen.empty()&&!placing)||(placing&&flagKind==CUR_ACTION)))return CUR_ENEMY;
   if(placing||(!u&&!b&&!p&&!d))return none;if(own==me)return p&&!u&&!b?CUR_BUILD:CUR_HAND;return CUR_LOOK;}
 // ---- PC: drag a box with the left button to choose robots, right click sends them (see newmode.cpp)
 uint32_t cmd_world();uint32_t unit_of(CPU*,uint32_t);uint32_t unit_job(uint32_t);int unit_kind(CPU*,uint32_t);bool units_can_command();void units_command(CPU*,uint32_t,const std::vector<uint32_t>&,int);   // 0 walk, 1 walk to an enemy, 2 fight everything on the way
-static std::vector<uint32_t> chosen;static void whole_group(CPU*);
+static void whole_group(CPU*);
 // the battlefield itself is under bx,by (no button, panel or message), and a box may start there
 // (phones: everything below, or right of, the strip with the panels)
 bool field_area(CPU*c,float,float by){return live()&&!paused()&&!talking(c)&&by>=hud();}
