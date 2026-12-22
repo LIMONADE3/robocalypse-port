@@ -2,6 +2,8 @@
 #include <map>
 // SDL2 front end (Windows, Linux, Android)
 #include "rt.h"
+#include "movie.h"
+extern bool g_subtitles;
 #include "lobby.h"
 #include "cursor.h"
 #include "newmode.h"
@@ -21,7 +23,7 @@
 #include <direct.h>
 #include <SDL_syswm.h>
 #endif
-int game_main(const std::string&ipa);void gl_quad(int,int,int);void gl_rebind();void gl_raw(const char*);void hover_frame();int hover(CPU*,float,float,float,float);void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,float x1,float y1,int which);void gl_map(int,int,int,float,float,float&,float&);
+int game_main(const std::string&ipa);void gl_quad(int,int,int,bool over=false);void gl_rebind();void gl_raw(const char*);void hover_frame();int hover(CPU*,float,float,float,float);void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,float x1,float y1,int which);void gl_map(int,int,int,float,float,float&,float&);
 extern std::vector<std::string> g_peers;extern std::string g_bind;extern uint8_t g_mac[6];bool g_active=true;void app_orient(CPU*,int);int app_orientation(CPU*);void app_resized(int,int);
 extern float g_zoom,g_zoom_want;bool cam_ready(CPU*);bool cam_live();extern float g_bubble;void dialog_touch(float&,float&);bool panel_touch(int,float&,float&);bool pause_key(CPU*);bool key_close(CPU*);bool key_offer(CPU*,int);bool key_hero(CPU*,int);bool key_hq(CPU*);void keys_poll(CPU*);extern float g_panel;void cam_move(CPU*,float,float);bool cmd_available(CPU*,const char*);bool cmd_press(CPU*,const char*);void gl_fit(int,int,int,float&,float&,float&);
 #if defined(__ANDROID__)||defined(IOS)
@@ -50,7 +52,9 @@ static float fakeX=-1,fakeY=-1;static void mousepos(float&x,float&y){
   int a,b;SDL_GetMouseState(&a,&b);x=(float)a;y=(float)b;}
 // where an event happened. Only if SDL's idea of the window is wrong: where the mouse is now
 static void evpos(int ex,int ey,float&x,float&y){x=(float)ex;y=(float)ey;if(!PC)return;int w,h,a,b;winsize(&w,&h);SDL_GetWindowSize(W,&a,&b);if(a!=w||b!=h)mousepos(x,y);}
-static void measure(){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);float a=(float)(w<h?w:h),b=(float)(w<h?h:w);g_scale=a/320;if(b/g_scale<480)g_scale=b/480;if(g_scale<=0)g_scale=2;if(b/g_scale>900)b=900*g_scale; /* beyond ~2.8:1 keep side borders */
+// the story videos were made for the iPhone's 3:2 screen and their speech bubbles sit on it: while one plays, that is the game's screen
+static void screen32(int&w,int&h){if(movie_story()){int k=std::max(1,std::min(w/3,h/2));w=3*k;h=2*k;}}
+static void measure(){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);screen32(w,h);float a=(float)(w<h?w:h),b=(float)(w<h?h:w);g_scale=a/320;if(b/g_scale<480)g_scale=b/480;if(g_scale<=0)g_scale=2;if(b/g_scale>900)b=900*g_scale; /* beyond ~2.8:1 keep side borders */
     g_lw=((int)lrintf(a/g_scale)+1)&~1;g_lh=((int)lrintf(b/g_scale)+1)&~1;g_scale=std::min(4.f,ceilf(g_scale-0.01f)); /* whole-number scale avoids seams; the finished picture is then fitted to the screen */
     logf_("screen %dx%d -> game %dx%d x%.3f",w,h,g_lw,g_lh,g_scale);}
 void gl_drawable(uint32_t,uint32_t);void gl_projection();
@@ -164,7 +168,14 @@ bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>
 #ifdef ROBO_TEST
   if(getenv("HOTLOG")){std::string q;for(auto&l:labels){char z[40];snprintf(z,40," %s@%.0f,%.0f",l.first.c_str(),l.second[0],l.second[1]);q+=z;}logf_("STATE cursor %d keys%s",cursorKind,q.c_str());}
 #endif
-  SDL_Event e;while(SDL_PollEvent(&e)){if(!PC){if(e.type==SDL_FINGERDOWN||e.type==SDL_FINGERUP||e.type==SDL_FINGERMOTION){finger(c,e,down);continue;}
+  static bool mvDown=false;static uint64_t mvAsk=0;if(!movie_on()){mvDown=false;mvAsk=0;}else if(down){down=false;tp(c,4,0,0);}
+  SDL_Event e;while(SDL_PollEvent(&e)){
+    if(movie_on()){bool full=e.type==SDL_KEYDOWN&&(e.key.keysym.sym==SDLK_F11||(e.key.keysym.sym==SDLK_RETURN&&(e.key.keysym.mod&KMOD_ALT)));bool ask=false;   // a video: the game gets nothing, a second tap or Esc skips it
+      if(e.type==SDL_MOUSEBUTTONDOWN)mvDown=true;if(e.type==SDL_MOUSEBUTTONUP&&mvDown){mvDown=false;ask=true;}
+      if(e.type==SDL_KEYDOWN&&!e.key.repeat&&!full){int k=e.key.keysym.sym;if(k==SDLK_ESCAPE||k==SDLK_AC_BACK)movie_skip();else if(k==SDLK_SPACE||k==SDLK_RETURN)ask=true;}
+      if(ask){if(mvAsk&&now_ns()-mvAsk<3000000000ull)movie_skip();else{mvAsk=now_ns();ui_toast(PC?"Click again or press Esc to skip":"Tap again to skip");}}
+      if(!full&&(e.type==SDL_KEYDOWN||e.type==SDL_KEYUP||(e.type>=SDL_MOUSEMOTION&&e.type<=SDL_MOUSEWHEEL)||(e.type>=SDL_FINGERDOWN&&e.type<=SDL_FINGERMOTION))){if(e.type==SDL_KEYUP&&PC)key(c,e.key.keysym.sym,false);continue;}}
+    if(!PC){if(e.type==SDL_FINGERDOWN||e.type==SDL_FINGERUP||e.type==SDL_FINGERMOTION){finger(c,e,down);continue;}
       if(gest!=G_NONE&&(e.type==SDL_MOUSEBUTTONDOWN||e.type==SDL_MOUSEBUTTONUP||e.type==SDL_MOUSEMOTION))continue;}
     switch(e.type){
     case SDL_QUIT:quit=true;break;
@@ -189,7 +200,7 @@ bool plat_pump(CPU*c){static bool down=false;if(PC)camera(c);if(tapUp&&now_ns()>
   while(!g_active&&!quit){while(SDL_PollEvent(&e)){if(e.type==SDL_APP_DIDENTERFOREGROUND)g_active=true;if(e.type==SDL_QUIT)quit=true;}SDL_Delay(50);}
 #endif
   // tell the game which way up we are; it picks its own portrait or landscape screens
-  {int w,h;winsize(&w,&h);int d=h>w?1:PC?3:4; /* the other landscape puts the panels on the left: units on top, map below */static int pw=0,ph=0,again=0;
+  {int w,h;winsize(&w,&h);screen32(w,h);int d=h>w?1:PC?3:4; /* the other landscape puts the panels on the left: units on top, map below */static int pw=0,ph=0,again=0;
    if(w>0&&h>0&&(w!=pw||h!=ph)){if(pw&&!(w==ph&&h==pw)){int ow=g_lw,oh=g_lh;float os=g_scale;measure();if(ow!=g_lw||oh!=g_lh||os!=g_scale){gl_drawable(g_lw,g_lh);gl_projection();app_resized(ow,oh);again=4;}}pw=w;ph=h;}
    if(again&&--again==2)app_orient(c,d==1?(PC?3:4):1);          // turning it away and back makes the game lay its screens out afresh
    if(w>0&&h>0&&(d!=dev||again==1)){dev=d;again=0;app_orient(c,d);}ori=app_orientation(c)&3;}
@@ -224,7 +235,8 @@ static void drawKeys(int w,int h){if(labels.empty())return;static std::map<std::
     float R=std::max(std::max(X[0],X[1]),std::max(X[2],X[3])),T=std::min(std::min(Y[0],Y[1]),std::min(Y[2],Y[3]));if(!slot.count(l.first)){int n=(int)slot.size();slot[l.first]=4+n;}
     int k=slot[l.first];if(k>15)continue;bool fresh=made[l.first]!=px;std::vector<uint8_t> b;if(fresh){b=key_badge(l.first,px);made[l.first]=px;}static std::map<std::string,std::vector<uint8_t>> keep;if(fresh)keep[l.first]=b;
     float bx=R-px*.9f,by=T-px*.1f;gl_overlay(keep[l.first].data(),px,px,fresh,bx/w,by/h,(bx+px)/w,(by+px)/h,k);}}
-static void present(bool fresh){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);ui_draw(w,h);if(fresh)hover_frame();drawChosen(w,h);if(PC)drawKeys(w,h);if(PC)drawPointer(w,h);
+static bool moviePic=false;void plat_movie(){moviePic=true;present(false);moviePic=false;}
+static void present(bool fresh){int w,h;if(movie_on()&&!moviePic){gl_rebind();return;}SDL_GL_GetDrawableSize(W,&w,&h);gl_quad(w,h,ori);if(moviePic){movie_draw(w,h);if(g_subtitles)gl_quad(w,h,1,true);   /* always drawn for the same way of holding the phone */ui_draw(w,h);if(!shot.empty()){gl_dump(shot.c_str(),w,h);shot.clear();}SDL_GL_SwapWindow(W);shown=now_ns();gl_rebind();return;}ui_draw(w,h);if(fresh)hover_frame();drawChosen(w,h);if(PC)drawKeys(w,h);if(PC)drawPointer(w,h);
   if(!shot.empty()){gl_dump(shot.c_str(),w,h);logf_("shot %s",shot.c_str());shot.clear();}SDL_GL_SwapWindow(W);
 #ifdef ROBO_TEST
   if(getenv("ROBO_VSYNC")){uint64_t p=(uint64_t)(1e9/hz()),e=(now_ns()/p+1)*p;while(now_ns()<e){}}

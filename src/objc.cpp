@@ -1,5 +1,9 @@
 // Objective-C runtime plus the small part of Foundation / CoreFoundation / UIKit the game uses.
 #include "rt.h"
+#include "movie.h"
+void plat_movie();// the view with the subtitles above a video. The game has one canvas for all its views and passes it on: while this view lives
+// the canvas is its own, and freeing it gives the canvas back.
+bool g_subtitles=false;static uint32_t subView=0,subGone=0;
 void ui_poll(CPU*);
 #include <stdlib.h>
 #include <time.h>
@@ -50,7 +54,7 @@ static void host(CPU*c,uint32_t self,const std::string&cl,bool meta,const char*s
   Obj*o=O(self);
   if(g_verbose&&0)logf_("  [%s %s]",cl.c_str(),s);
   // generic
-  if(is(s,"retain")||is(s,"autorelease"))return; if(is(s,"release")||is(s,"drain"))return;
+  if(is(s,"release")&&self&&self==subGone){subGone=0;msg(c,self,"dealloc");return;}if(is(s,"retain")||is(s,"autorelease"))return; if(is(s,"release")||is(s,"drain"))return;
   if(is(s,"init"))return; if(is(s,"dealloc"))return;
   if(is(s,"class")){if(!meta)A0=R32(self);return;}
   if(is(s,"superclass")){uint32_t k=meta?self:R32(self);A0=guestcls(k)?R32(k+4):0;return;}
@@ -102,13 +106,23 @@ static void host(CPU*c,uint32_t self,const std::string&cl,bool meta,const char*s
     if(is(s,"phase"))RET(o->x);if(is(s,"tapCount"))RET(1);if(is(s,"timestamp")){double t=now_ns()/1e9;uint64_t u;memcpy(&u,&t,8);ret64(c,u);return;}
     if((is(s,"locationInView:")||is(s,"previousLocationInView:"))){bool pv=s[0]=='p';float x=u2f(o->a[pv?2:0]),y=u2f(o->a[pv?3:1]);if(stret){W32(A2,f2u_(x));W32(A2+4,f2u_(y));}else{A0=f2u_(x);A1=f2u_(y);}return;}}
   if(cl=="UIView"||cl=="UIViewController"||cl=="UIWindow"||cl=="UIImage"){
-    if(is(s,"initWithCoder:")||is(s,"initWithFrame:"))return;if(is(s,"layer"))RET(layer);if(is(s,"layerClass"))RET(hostcls("CALayer"));
+    if(is(s,"initWithCoder:")||is(s,"initWithFrame:"))return;if(is(s,"layer")){if(self==view_||!guestcls(R32(self)))RET(layer);static std::map<uint32_t,uint32_t> own;auto&l=own[self];if(!l)l=mkobj("CAEAGLLayer");RET(l);}
+    // the system lays a new view out soon after; this is where the game makes its context for the view over a video
+    if(is(s,"addSubview:")){if(A2&&guestcls(R32(A2))&&A2!=view_){subView=A2;timers.push_back({A2,A2,sel("_layout"),0,now_ns(),false});}return;}
+    if(is(s,"_layout")){if(self==subView){msg(c,self,"layoutSubviews");g_subtitles=true;}return;}
+    if(is(s,"removeFromSuperview")){for(auto&t:timers)if(t.obj==self)t.obj=0;if(self==subView&&self){subView=0;subGone=self;g_subtitles=false;}return;}if(is(s,"layerClass"))RET(hostcls("CALayer"));
     if((is(s,"bounds")||is(s,"frame"))&&stret){rect(A2,0,0,(float)g_lw,(float)g_lh);return;}if(is(s,"view"))RET(self==rootvc?mkobj("UIView"):view_);
     if(is(s,"transform")&&stret){memset(G+A2,0,24);W32(A2,f2u_(1));W32(A2+12,f2u_(1));return;}
     if(!strncmp(s,"set",3)||is(s,"addSubview:")||is(s,"removeFromSuperview"))return;}
   if(cl=="MPMoviePlayerController"){if(is(s,"initWithContentURL:")){O(self)->s=O(A2)?O(A2)->s:"";g_movie=O(self)->s;if(g_verbose)logf_("movie %s",g_movie.c_str());timers.push_back({self,self,sel("_preloaded"),0.1,now_ns()+100000000ull,false});return;}
     if(is(s,"_preloaded")){notify(c,"MPMoviePlayerContentPreloadDidFinishNotification",self);return;}
-    if(is(s,"play")||is(s,"stop")){O(self)->n=is(s,"play");if(is(s,"play"))timers.push_back({self,self,sel("_finished"),0.25,now_ns()+250000000ull,false});return;}
+    if(is(s,"play")){std::vector<uint8_t> b;bool ok=vfs_read(O(self)->s,b);
+#ifdef ROBO_TEST
+      ok=ok&&getenv("ROBO_MOVIE");
+#endif
+      ok=ok&&movie_start(b);logf_("video %s%s",O(self)->s.c_str(),ok?"":" not shown");O(self)->n=1;if(ok)timers.push_back({self,self,sel("_picture"),1/60.,now_ns(),true});else timers.push_back({self,self,sel("_finished"),0.25,now_ns()+250000000ull,false});return;}
+    if(is(s,"_picture")){if(!movie_on())return;if(!movie_over()){plat_movie();return;}movie_stop();for(auto&t:timers)if(t.obj==self)t.obj=0;notify(c,"MPMoviePlayerPlaybackDidFinishNotification",self);return;}
+    if(is(s,"stop")){O(self)->n=0;if(movie_on()){movie_stop();for(auto&t:timers)if(t.obj==self)t.obj=0;}return;}
     if(is(s,"_finished")){notify(c,"MPMoviePlayerPlaybackDidFinishNotification",self);return;}
     return;}
   if(cl=="NSAutoreleasePool")return;
@@ -178,3 +192,6 @@ void objc_init(){
   datasym_set("___CFConstantStringClassReference",hostcls("NSString"));uint32_t z=gmalloc(64);memset(G+z,0,64);datasym_set("__objc_empty_cache",z);datasym_set("__objc_empty_vtable",z);
   for(const char*n:{"_MPMoviePlayerContentPreloadDidFinishNotification","_MPMoviePlayerPlaybackDidFinishNotification","_kCFAllocatorDefault","_kCFAllocatorNull","_kCFBooleanTrue","_kCFFTPResourceModDate","_kCFFTPResourceName","_kCFFTPResourceSize","_kCFFTPResourceType","_kCFRunLoopCommonModes","_kCFRunLoopDefaultMode","_kCFStreamPropertyFTPUsePassiveMode","_kEAGLColorFormatRGB565","_kEAGLColorFormatRGBA8","_kEAGLDrawablePropertyColorFormat","_kEAGLDrawablePropertyRetainedBacking"}){uint32_t p=gmalloc(4);W32(p,strstr(n,"Allocator")?0:ns_string(n+1));datasym_set(n,p);}
   screen=mkobj("UIScreen");layer=mkobj("CAEAGLLayer");mainloop=mkobj("NSRunLoop");(void)touchv;}
+// "Carry on with the video": sent whenever the app comes to the front, also right after the start. Taken for a video that was never
+// stopped, it plays the whole thing again at its end.
+extern "C" void g_d9ac0(CPU*);OVERRIDE(d9ac0){if(R32(A0+0xc)==0xd9b08)g_d9ac0(c);}

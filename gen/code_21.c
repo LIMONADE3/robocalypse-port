@@ -8623,7 +8623,8 @@ if(!Z){r[2]=R32(r[2]+r[0]);}
 r[0]=r[1];
 calli(c,r[2]); return;
 }
-void f_d9ac0(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_d9ac0(CPU*);
+void g_d9ac0(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[1]=0xfccacu;
 r[2]=0x0u;
 W32(r[0]+0x10u,r[2]);
@@ -8631,6 +8632,7 @@ r[3]=R32(r[1]);
 W32(r[0]+0xcu,r[3]);
 return;
 }
+void f_d9ac0(CPU*c){o_d9ac0(c);}
 void f_d9adc(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-12;W32(t+0,r[4]);W32(t+4,r[7]);W32(t+8,r[14]);r[13]-=12;}
 r[7]=r[13]+0x4u;

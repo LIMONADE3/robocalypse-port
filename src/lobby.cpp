@@ -1,5 +1,6 @@
 // The screens of "New" mode: mode choice, games nearby, lobby with colour picker. Painted into one picture with the game's own art and fonts.
 #include "rt.h"
+#include "movie.h"
 #include "lobby.h"
 #include "match.h"
 #include <map>
@@ -191,7 +192,7 @@ void ui_draw(int w,int h){static std::string last,lastT;static int lw=0,lh=0;if(
     static bool dWas=false;static float dx=0,dy=0;if(dragging&&(screen!=LOBBY||!match::lobby().s[dragSlot].kind||match::playing()))dragEnd();
     if(dragging&&(redo||!dWas||dx!=dragX||dy!=dragY)){dx=dragX;dy=dragY;cv=whole;int t=whatsAt(dx,dy);if(t>=B_PLACE)for(auto&b:btns)if(b.id==t){float X=b.r.x+b.r.w/2,Y=b.r.y+b.r.h/2;box({X-13,Y-12,26,24},0xffffff,.45f);}spotmark(dx,dy-(g_pc?0:14),dragSlot,1.6f);redo=dWas=true;}else if(!dragging)dWas=false;
     if(g_verbose&&redo)logf_("screen %d drawn %dx%d pop %.2f %.1f ms",screen,cw,ch,popG,(now_ns()-t0)/1e6);gl_overlay(cv.data(),cw,ch,redo,0,0,1,1);lastT.clear();return;}
-  last.clear();if(!patches.empty())patches.clear();if(!g_new.on)return;if(!board.empty()){lastT.clear();drawBoard(w,h);return;}std::string t=match::waiting();if(t.empty()&&now_ns()-toastAt<4500000000ull)t=toast;if(t.empty()){lastT.clear();return;}
+  last.clear();if(!patches.empty())patches.clear();if(!g_new.on&&!movie_on())return;if(!board.empty()&&!movie_on()){lastT.clear();drawBoard(w,h);return;}std::string t=match::waiting();if(t.empty()&&now_ns()-toastAt<4500000000ull)t=toast;if(t.empty()){lastT.clear();return;}
   bool redo=t!=lastT||lw!=w||lh!=h;lw=w;lh=h;float u=w>h?std::min(w/480.f,h/320.f):std::min(w/320.f,h/480.f);static float tw;if(redo){lastT=t;S=u;tw=std::min(w/u-20,width(t,.6f)+28);cw=(int)(tw*u);ch=(int)(28*u);W=tw;H=28;cv.assign((size_t)cw*ch*4,0);box({0,0,W,H},0x181410,.8f);text(t,W/2,H/2,std::min(.6f,(tw-16)/std::max(1.f,width(t,1))),1);}
   float x0=(w-cw)/2.f/w,y0=(w>h?.2f:.36f);gl_overlay(cv.data(),cw,ch,redo,x0,y0,x0+(float)cw/w,y0+(float)ch/h);}
 // a key's letter for a button corner: a dark round-cornered square with the letter in the game's font. px: size in pixels

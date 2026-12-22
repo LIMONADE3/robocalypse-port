@@ -1,5 +1,7 @@
 // AudioFile (CAF/IMA4) + AudioQueue
 #include "rt.h"
+#include "movie.h"
+extern bool g_active;
 #include <stdlib.h>
 #include <array>
 struct AF{uint32_t ch=1,bpp=34;double rate=22050;std::vector<uint8_t> d;size_t off=0;uint64_t np=0;};
@@ -33,7 +35,8 @@ H(h_AudioQueueSetParameter){std::lock_guard<std::mutex> l(qm);if(AQ*q=Q(A0))if(A
 H(h_AudioQueueStart){std::lock_guard<std::mutex> l(qm);if(AQ*q=Q(A0)){q->run=true;if(g_verbose)logf_("sound starts: %d samples, volume %.2f",(int)(q->q.empty()?0:q->q[0].pcm.size()),q->vol);}RET(0);}
 H(h_AudioQueueGetCurrentTime){std::lock_guard<std::mutex> l(qm);AQ*q=Q(A0);if(!q)RET(~0u);if(A2){memset(G+A2,0,64);memcpy(G+A2,&q->played,8);W32(A2+56,1);}RET(0);}
 H(h_AudioQueueDispose){AQ*q;{std::lock_guard<std::mutex> l(qm);q=Q(A0);aqs.erase(A0);}if(q){for(uint32_t b:q->own){gfree(R32(b+4));if(R32(b+20))gfree(R32(b+20));gfree(b);}delete q;}RET(0);}
-void audio_mix(int16_t*o,int n){std::vector<float> m((size_t)n*2,0.f);{std::lock_guard<std::mutex> l(qm);for(auto&kv:aqs){AQ*q=kv.second;if(!q->run)continue;double st=q->rate/44100.0;
+void audio_mix(int16_t*o,int n){std::vector<float> m((size_t)n*2,0.f);if(!movie_mix(m.data(),n,g_active)){   // a video silences the game; its own sounds go on afterwards
+    std::lock_guard<std::mutex> l(qm);for(auto&kv:aqs){AQ*q=kv.second;if(!q->run)continue;double st=q->rate/44100.0;
       for(int i=0;i<n&&!q->q.empty();i++){QB&b=q->q[0];size_t fr=b.pcm.size()/q->ch,p=(size_t)q->pos;if(p>=fr){q->pos-=fr;q->done.push_back(b.buf);q->q.erase(q->q.begin());i--;continue;}
         float f=(float)(q->pos-p);size_t p1=p+1<fr?p+1:p;for(int k=0;k<2;k++){int cc=q->ch>1?k:0;float a=b.pcm[p*q->ch+cc],z=b.pcm[p1*q->ch+cc];m[i*2+k]+=(a+(z-a)*f)*q->vol;}q->pos+=st;q->played+=st;}}}
   for(int i=0;i<n*2;i++){float v=m[i];o[i]=(int16_t)(v>32767?32767:v<-32768?-32768:v);}}
