@@ -226,7 +226,8 @@ static void rich(CPU*c){if(!getenv("ROBO_RICH"))return;uint32_t w=R32(0x103948);
 // Sergeant Payne's ability shows the way: a robot given the game's "under command" behaviour (e238) takes orders like a hero.
 // It holds the place it was sent to until its player puts down an Action or Defend flag; then it goes back to its squad.
 // Medics hold their place too: they look after the wounded around it, and stay a little behind when sent at an enemy.
-struct Held{uint32_t h,owner,at;bool medic,there;int still;uint32_t was;};static std::vector<Held> held;static uint32_t heldWorld=0;uint32_t newmode_ticks(){return (uint32_t)ticks;}static void forget_held(){held.clear();heldWorld=0;}   // a new battle
+// fight: on an attack move; job: what a hero (or the leader of a group) was doing then, 0 for plain robots; foe: whom it is after
+struct Held{uint32_t h,owner,at;bool medic,there;int still;uint32_t was;bool fight=false;uint32_t job=0,foe=0,foeId=0,skip=0;};static std::vector<Held> held;static uint32_t heldWorld=0;uint32_t newmode_ticks(){return (uint32_t)ticks;}static void forget_held(){held.clear();heldWorld=0;}   // a new battle
 static bool testOld(){
 #ifdef ROBO_TEST
   return getenv("NOSPREAD")!=nullptr;
@@ -243,18 +244,21 @@ static uint32_t squad_leader(CPU*c,uint32_t u,uint32_t w){uint32_t l=R32(R32(R32
 static uint32_t goal_of(uint32_t){uint32_t o=R32(0xfc734);return o?R32(o+0x14):0;}   // the battle's shared route planner, the same one every squad uses
 static void release(CPU*c,size_t i){uint32_t u=unit_of(c,held[i].h);if(u&&unit_job(u)==JOB_HELD)call(c,0x4faf4,{R32(u+0x24),u});held.erase(held.begin()+(long)i);}
 static void walk(CPU*c,uint32_t u,uint32_t at,uint32_t w){uint32_t k=call(c,0x4efe4,{R32(u+0x24)});if(k)call(c,R32(R32(k)+4),{k,at,R32(w+0x134)});}
-static void hold(CPU*c,uint32_t pos,const uint32_t*hs,int n,int first=0,bool attack=false){uint32_t w=cmd_world();if(!w)return;
+enum{GO,GO_ATTACK,GO_FIGHT};   // walk there; there is an enemy there; fight everything on the way
+// a hero, or the leader of a group, on an attack move: nobody has to be taken under command first
+static void march(CPU*c,uint32_t h,uint32_t u,uint32_t at,uint32_t w){size_t e=0;while(e<held.size()&&held[e].h!=h)e++;if(e==held.size())held.push_back({h,R32(u+780),at,false,false,0,0});Held&x=held[e];x.at=at;x.still=0;x.there=false;x.fight=true;x.job=unit_job(u);x.foe=x.skip=0;walk(c,u,at,w);}
+static void hold(CPU*c,uint32_t pos,const uint32_t*hs,int n,int first=0,int how=GO){uint32_t w=cmd_world();if(!w)return;const bool attack=how==GO_ATTACK;
   static uint32_t b=0;if(!b)b=gmalloc(32);
   std::vector<uint32_t> led;auto send=[&](uint32_t h,uint32_t at){W32(b,4);W32(b+4,h);W32(b+8,at);W32(b+12,0xffffffff);call(c,0x58638,{0x103b7c,b});};
   for(int i=0;i<n;i++){uint32_t u=unit_of(c,hs[i]),j=u?unit_job(u):0;if(!u||j==JOB_BUILDER||unit_class(u)==3)continue;int had=-1;for(size_t e=0;e<held.size();e++)if(held[e].h==hs[i])had=(int)e;bool medic=unit_class(u)==2;
-    if(j==JOB_SQUAD){uint32_t l=squad_leader(c,u,w);if(!l||std::find(led.begin(),led.end(),l)!=led.end())continue;led.push_back(l);call(c,0x4bf50,{b+16,l});send(R32(b+16),pos);continue;}
+    if(j==JOB_SQUAD){uint32_t l=squad_leader(c,u,w);if(!l||std::find(led.begin(),led.end(),l)!=led.end())continue;led.push_back(l);call(c,0x4bf50,{b+16,l});if(how==GO_FIGHT)march(c,R32(b+16),l,pos,w);else send(R32(b+16),pos);continue;}
     const bool hero=unit_kind(c,u)!=0;if(!hero&&j!=JOB_HELD){uint32_t goal=goal_of(R32(u+780));if(!goal)continue;call(c,0xe238,{u,w,goal});}
     static const int8_t SP[][2]={{0,0},{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{1,-1},{-1,-1},{2,0},{0,2},{-2,0},{0,-2},{2,1},{1,2},{-2,1},{-1,2},{2,-1},{1,-2},{-2,-1},{-1,-2},{2,2},{-2,2},{2,-2},{-2,-2}};int k=(first+i)%25;  // a loose crowd, two cells apart
-    uint32_t at=(uint32_t)(uint16_t)((int)(pos>>16)+2*SP[k][0])<<16|(uint16_t)((int)(int16_t)pos+2*SP[k][1]);if(hero){send(hs[i],at);continue;}
+    uint32_t at=(uint32_t)(uint16_t)((int)(pos>>16)+2*SP[k][0])<<16|(uint16_t)((int)(int16_t)pos+2*SP[k][1]);if(hero){if(how==GO_FIGHT)march(c,hs[i],u,at,w);else send(hs[i],at);continue;}
     if(medic&&attack){uint32_t p=R32(u+0x50);int px=(int)(p>>16),py=(int)(int16_t)p,ax=(int)(at>>16),ay=(int)(int16_t)at,dx=px-ax,dy=py-ay,d=std::max(abs(dx),abs(dy));if(d>4){dx=dx*4/d;dy=dy*4/d;}at=(uint32_t)(uint16_t)(ax+dx)<<16|(uint16_t)(ay+dy);}   // four steps behind the others
-    if(had>=0){held[(size_t)had].at=at;held[(size_t)had].still=0;held[(size_t)had].there=false;}else held.push_back({hs[i],R32(u+780),at,medic,false,0,0});
+    if(had<0){held.push_back({hs[i],R32(u+780),at,medic,false,0,0});had=(int)held.size()-1;}{Held&e=held[(size_t)had];e.at=at;e.still=0;e.there=false;e.fight=how==GO_FIGHT;e.foe=e.skip=0;}
     // the usual order turns into an attack when an enemy is near the spot: a medic is only ever told to walk
-    if(medic)walk(c,u,at,w);else send(hs[i],at);}}
+    if(medic||how==GO_FIGHT)walk(c,u,at,w);else send(hs[i],at);}}
 // robots under command look for a target now and then: not the medics
 HOOK(e5c4,e5bc){
 #ifdef ROBO_TEST
@@ -276,12 +280,32 @@ static void foe_probe(CPU*c){if(!getenv("UNITLOG"))return;uint32_t w=cmd_world()
   if(FILE*f=fopen("/tmp/hurt","r")){fclose(f);remove("/tmp/hurt");for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u}))if(R32(u+780)==me&&unit_class(u)==1&&unit_job(u)==0xf7d50){W32(R32(u+0x2c)+0xc,9);foe=u;}}
   if(foe&&n%40==0){std::string q;for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){uint32_t kb=R32(u+0x24);if(unit_job(u)==0xf7f3c)continue;char y[80];snprintf(y,80," | %x%s hp %d %d,%d",u&0xffff,R32(u+780)==me?"":"*",(int)R32(R32(u+0x2c)+0xc),(int)R32(u+0x58),(int)R32(u+0x5c));q+=y;for(uint32_t p=R32(kb+0x20);p<R32(kb+0x24)&&p<R32(kb+0x20)+40;p+=4){char z[12];snprintf(z,12," %x",R32(R32(p)));q+=z;}}logf_("FIGHT%s",q.c_str());}}
 #endif
+// ---- attack move. Whoever comes near on the way, robot or building, is dealt with first; then on towards the goal
+struct Foe{uint32_t t,id;int x,y;bool house;};
+static std::vector<Foe> foes(CPU*c,uint32_t owner,uint32_t w){std::vector<Foe> v;auto id=[&](uint32_t t){return call(c,R32(R32(t)+4),{t});};
+  for(uint32_t q=call(c,0x52e7c,{w+700});q;q=call(c,0x52ee8,{w+700,q})){if(R32(q+0x2f0)||(int)R32(R32(q+0x2c)+0xc)<=0||call(c,0x49158,{owner,R32(q+0x308)})!=1)continue;uint32_t t=R32(q+0x50);v.push_back({q+0xc,id(q+0xc),(int)(t>>16),(int)(int16_t)t,false});}
+  for(uint32_t b=call(c,0x3e1b0,{w+0x344});b;b=call(c,0x3e1b8,{w+0x344,b})){if(call(c,0x49158,{owner,call(c,R32(R32(b)+0x20),{b})})!=1)continue;uint32_t t=call(c,0x3a75c,{b});v.push_back({b,id(b),(int)(t>>16),(int)(int16_t)t,true});}return v;}
+static void fight(CPU*c,Held&h,uint32_t u,const std::vector<Foe>&v,uint32_t w){const uint32_t p=R32(u+0x50),kb=R32(u+0x24);const int px=(int)(p>>16),py=(int)(int16_t)p,far=std::max(abs(px-(int)(h.at>>16)),abs(py-(int)(int16_t)h.at));
+  const bool idle=R32(kb+0x24)-R32(kb+0x20)<=4;if(p==h.was)h.still++;else h.still=0;h.was=p;auto off=[&](const Foe&f){return std::max(0,std::max(abs(f.x-px),abs(f.y-py))-(f.house?2:0));};
+  const Foe*now=nullptr;if(h.foe)for(auto&f:v)if(f.t==h.foe&&f.id==h.foeId)now=&f;const bool lost=h.foe&&!now;
+  if(now&&off(*now)>8&&(h.still>30||off(*now)>13)){h.skip=h.foe;now=nullptr;}      // out of reach, or gone for good: not worth it
+  if(!now||now->house){const Foe*best=nullptr;int bd=1000;for(auto&f:v){if(f.t==h.skip||(now&&f.house))continue;int d=off(f)+(f.house?20:0);if(d<bd&&off(f)<=(f.house?7:9)&&call(c,R32(R32(f.t)+0x10),{f.t,R32(u+0x2c)})){bd=d;best=&f;}}
+#ifdef ROBO_TEST
+    if(!best&&getenv("UNITLOG")&&ticks%64==0)for(auto&f:v)if(f.house)logf_("HOUSE for %x at %d,%d: %x at %d,%d off %d ok %d; idle %d still %d there %d",u&0xffff,px,py,f.t&0xffff,f.x,f.y,off(f),(int)call(c,R32(R32(f.t)+0x10),{f.t,R32(u+0x2c)}),idle,h.still,h.there);
+    if(best&&getenv("UNITLOG"))logf_("FIGHTS %x (%d,%d) after %s %x at %d,%d, %d away",u&0xffff,px,py,best->house?"building":"robot",best->t&0xffff,best->x,best->y,off(*best));
+#endif
+    if(best){h.foe=best->t;h.foeId=best->id;h.still=0;uint32_t k=call(c,0x4efe4,{kb});if(k)call(c,R32(R32(k)+0xc),{k,best->t,(uint32_t)(uint16_t)best->x<<16|(uint16_t)best->y});return;}}
+  if(now){if(idle&&h.still>3){h.still=0;uint32_t k=call(c,0x4efe4,{kb});if(k)call(c,R32(R32(k)+0xc),{k,now->t,(uint32_t)(uint16_t)now->x<<16|(uint16_t)now->y});}return;}
+  const bool had=lost||h.foe;h.foe=0;if(far<=1||(!had&&idle&&h.still>20))h.there=true;if(h.there?far>3&&idle:had||(idle&&h.still>1))walk(c,u,h.at,w);}
+// medics on an attack move keep a few steps behind the nearest of the others, wherever the fighting holds them up
+static void follow(CPU*c,Held&h,uint32_t u){const uint32_t p=R32(u+0x50),kb=R32(u+0x24);const bool healing=h.there&&R32(kb+0x24)-R32(kb+0x20)>4;const int px=(int)(p>>16),py=(int)(int16_t)p;int bd=1000,x=0,y=0;for(auto&o:held){if(o.medic||!o.fight||o.owner!=h.owner)continue;uint32_t q=unit_of(c,o.h);if(!q)continue;uint32_t t=R32(q+0x50);int qx=(int)(t>>16),qy=(int)(int16_t)t,d=std::max(abs(qx-px),abs(qy-py));if(d<bd){bd=d;x=qx;y=qy;}}
+  if(bd==1000||(healing&&bd<=10))return;const int ax=(int)(h.at>>16),ay=(int)(int16_t)h.at;if(std::max(abs(x-ax),abs(y-ay))<=4)return;if(bd>3){x+=(px-x)*3/bd;y+=(py-y)*3/bd;}else{x=px;y=py;}h.at=(uint32_t)(uint16_t)x<<16|(uint16_t)y;h.there=false;h.still=0;walk(c,u,h.at,cmd_world());}
 static void held_tick(CPU*c){
 #ifdef ROBO_TEST
   foe_probe(c);
 #endif
-  static uint32_t n=0;n=g_new.on?ticks:n+1;if(held.empty()||n%8||!cmd_world())return;const uint32_t w=cmd_world();for(size_t i=0;i<held.size();){Held&h=held[i];uint32_t u=unit_of(c,h.h);if(!u||unit_job(u)!=JOB_HELD){held.erase(held.begin()+(long)i);continue;}   // gone, or in Sergeant Payne's group now
-  i++;if(!h.medic)continue;const uint32_t p=R32(u+0x50),kb=R32(u+0x24);const int px=(int)(p>>16),py=(int)(int16_t)p,ax=(int)(h.at>>16),ay=(int)(int16_t)h.at,far=std::max(abs(px-ax),abs(py-ay));const bool idle=R32(kb+0x24)-R32(kb+0x20)<=4;
+  static uint32_t n=0;n=g_new.on?ticks:n+1;if(held.empty()||n%8||!cmd_world())return;const uint32_t w=cmd_world();std::map<uint32_t,std::vector<Foe>> all;for(size_t i=0;i<held.size();){Held&h=held[i];uint32_t u=unit_of(c,h.h);if(!u||(h.job?!h.fight||unit_job(u)!=h.job:unit_job(u)!=JOB_HELD)){held.erase(held.begin()+(long)i);continue;}   // gone, or in Sergeant Payne's group now
+  i++;if(h.fight&&!h.medic){auto f=all.find(h.owner);if(f==all.end())f=all.emplace(h.owner,foes(c,h.owner,w)).first;fight(c,h,u,f->second,w);continue;}if(!h.medic)continue;if(h.fight)follow(c,h,u);const uint32_t p=R32(u+0x50),kb=R32(u+0x24);const int px=(int)(p>>16),py=(int)(int16_t)p,ax=(int)(h.at>>16),ay=(int)(int16_t)h.at,far=std::max(abs(px-ax),abs(py-ay));const bool idle=R32(kb+0x24)-R32(kb+0x20)<=4;
   if(p==h.was)h.still++;else h.still=0;h.was=p;if(!h.there){if(far<=1||h.still>12)h.there=true;else continue;}
   if(!idle){if(far>12)walk(c,u,h.at,w),h.there=false;continue;}                       // healing, or on the way to somebody: not across the whole map
   // the nearest wounded friend around its place
@@ -335,18 +359,19 @@ HOOK(58638,58638){
 #ifdef ROBO_TEST
   if(getenv("UNITLOG"))logf_("RUN type %d: %x %x %x %x %x %x",R32(A1),R32(A1+4),R32(A1+8),R32(A1+12),R32(A1+16),R32(A1+20),R32(A1+24));
 #endif
+  if(R32(A1)==4&&!held.empty()){const uint32_t h=R32(A1+4);for(size_t i=0;i<held.size();i++)if(held[i].h==h&&held[i].job){held.erase(held.begin()+(long)i);break;}}   // a hero sent somewhere else
   if(R32(A1)==12&&cmd_world()&&!held.empty()){static uint32_t t=0;if(!t)t=gmalloc(16);W32(t,0);call(c,0x493f4,{t,R32(R32(A0))+292,R16(A1+0x10)});if(R32(t))letgo(c,R32(t));}return 0;}
 // classic games online go through the game's own connection, which knows nothing of this
 bool units_can_command(){uint32_t net=R32(0x68528);return g_new.on||!(net&&R32(net));}
-void units_command(CPU*c,uint32_t pos,const std::vector<uint32_t>&hs,bool attack){if(hs.empty()||!units_can_command())return;
-  if(g_new.on&&match::playing()){for(size_t i=0;i<hs.size();i+=5){uint8_t d[28]={};uint32_t t=0x7f000002|(uint32_t)std::min<size_t>(i/5,0xfe)<<16|(attack?0x100u:0u);memcpy(d,&t,4);memcpy(d+4,&pos,4);for(size_t k=0;k<5&&i+k<hs.size();k++)memcpy(d+8+4*k,&hs[i+k],4);match::post(d);}}
-  else hold(c,pos,hs.data(),(int)hs.size(),0,attack);}
+void units_command(CPU*c,uint32_t pos,const std::vector<uint32_t>&hs,int how){if(hs.empty()||!units_can_command())return;
+  if(g_new.on&&match::playing()){for(size_t i=0;i<hs.size();i+=5){uint8_t d[28]={};uint32_t t=0x7f000002|(uint32_t)std::min<size_t>(i/5,0xfe)<<16|(uint32_t)how<<8;memcpy(d,&t,4);memcpy(d+4,&pos,4);for(size_t k=0;k<5&&i+k<hs.size();k++)memcpy(d+8+4*k,&hs[i+k],4);match::post(d);}}
+  else hold(c,pos,hs.data(),(int)hs.size(),0,how);}
 static bool turn(CPU*c){if(!match::tick(ticks,ticks%4?0:state(c)))return false;
 #ifdef ROBO_TEST
   rich(c);steal(c);
 #endif
  static uint32_t b=0;if(!b)b=gmalloc(64);
-  for(auto&o:match::orders()){uint32_t t;memcpy(&t,o.d,4);if(t==0x7fff0001){leave(c,o.slot);continue;}if((t&0xff0000ff)==0x7f000002&&(t>>16&0xff)!=0xff){uint32_t q[6];memcpy(q,o.d+4,24);int n=0;while(n<5&&q[1+n])n++;hold(c,q[0],q+1,n,(int)(t>>16&0xff)*5,(t>>8&0xff)!=0);continue;}if(t<1||t>28)continue;memcpy(G+b,o.d,28);call(c,0x58638,{0x103b7c,b});}return true;}
+  for(auto&o:match::orders()){uint32_t t;memcpy(&t,o.d,4);if(t==0x7fff0001){leave(c,o.slot);continue;}if((t&0xff0000ff)==0x7f000002&&(t>>16&0xff)!=0xff){uint32_t q[6];memcpy(q,o.d+4,24);int n=0;while(n<5&&q[1+n])n++;hold(c,q[0],q+1,n,(int)(t>>16&0xff)*5,(int)std::min(2u,t>>8&0xff));continue;}if(t<1||t>28)continue;memcpy(G+b,o.d,28);call(c,0x58638,{0x103b7c,b});}return true;}
 HOOK(af380,af3cc){return g_new.on&&R32(0x103948)&&!turn(c);}                                // before each game step: wait until everybody's orders are here
 extern "C" void g_684f0(CPU*);OVERRIDE(684f0){if(!g_new.on||!match::playing()){g_684f0(c);return;}W32(A1,A0);match::post(G+A1);}
 extern "C" void g_9b100(CPU*);OVERRIDE(9b100){if(g_new.on&&match::others())A0=0;g_9b100(c);}  // the pause menu opens, but the battle goes on

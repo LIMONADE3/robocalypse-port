@@ -20,6 +20,8 @@ PC controls in a mission:
 |---|---|
 | W A S D or arrow keys | move the camera |
 | drag with the middle mouse button | move the camera |
+| Q (or the red "attack" button), then click | attack move: the selected robots and heroes walk there and fight every enemy robot and building on the way. Right click or Escape calls it off |
+| ~ | select all fighting robots and heroes |
 | drag a box with the left mouse button | choose your fighting robots and heroes inside it (builders are left out); they get a green ring on the ground. The X at the right edge or Escape lets them go |
 | click one of your robots | choose just that one; its card with its health shows at the top right. A click anywhere else works as before |
 | right click | send the chosen robots there (they attack enemies they meet). With only a hero chosen, move the hero |
@@ -36,6 +38,8 @@ PC controls in a mission:
 The unit panel (top right) and the map (bottom left) lie on top of the battlefield, and the camera can go a little past the map edges; `panels=` in `robocalypse.ini` sets their size.
 The game draws its own pointer, which shows what a click would do: a hand on buttons and your own things, a wrench on your empty pads, an eye on things you can only look at,
 a red crosshair on enemies when a hero is chosen or while you place an Action flag, the arrow or shield while you place Action or Defend, four arrows on the map. It moves at the full rate of the screen. The mouse stays inside the window while the game is in front (Alt+Tab frees it).
+Options -> Hotkeys changes any of these keys; they are kept in `hotkeys.txt` in the save folder.
+
 The "Cursor" box in Options (it says "Vibration" on phones) switches back to the normal Windows pointer; `cursor=windows` in `robocalypse.ini` does too, and `lockmouse=0` lets the mouse leave the window.
 
 Saves are in the `save` folder. Settings are in `robocalypse.ini`.
@@ -49,6 +53,7 @@ Install the APK, import the .ipa and music.pak on the first screen, tap Play.
 | drag with one finger | move the camera |
 | pinch with two fingers | zoom |
 | tap two points at the same time | choose the fighting robots and heroes in the box between your fingers |
+| tap the red "attack" button, then the ground | attack move: they fight everything on the way |
 | tap the ground or an enemy with robots chosen | send them there; they stay chosen until you tap the X |
 
 ## Videos

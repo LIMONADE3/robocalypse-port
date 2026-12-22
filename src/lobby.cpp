@@ -1,5 +1,6 @@
 // The screens of "New" mode: mode choice, games nearby, lobby with colour picker. Painted into one picture with the game's own art and fonts.
 #include "rt.h"
+#include "keys.h"
 #include "movie.h"
 #include "lobby.h"
 #include "match.h"
@@ -54,13 +55,13 @@ static void text(const std::string&s,float x,float y,float k,int align=0,uint32_
 static std::string fit(std::string s,float k,float w){while(s.size()>1&&width(s,k)>w){s.pop_back();while(!s.empty()&&((uint8_t)s.back()&0xc0)==0x80)s.pop_back();}return s;}
 static float para(const std::string&s,float x,float y,float w,float k,int align,uint32_t mul=0xffffff){std::string line,word;float lh=font().h*k*1.02f;auto flush=[&]{if(!line.empty())text(line,align==1?x+w/2:x,y+lh/2,k,align,mul);y+=lh;line.clear();};for(size_t i=0;i<=s.size();i++){if(i<s.size()&&s[i]!=' '){word+=s[i];continue;}if(!line.empty()&&width(line+" "+word,k)>w)flush();line+=(line.empty()?"":" ")+word;word.clear();}flush();return y;}
 // ---------------------------------------------------------------- widgets
-enum Screen{OFF,MODE,GAMES,LOBBY,RESULTS,ADDRESS};static std::string typed;static uint64_t gamesAt=0;static Screen screen=OFF;static int pick=-1;
+enum Screen{OFF,MODE,GAMES,LOBBY,RESULTS,ADDRESS,HOTKEYS};static int wantKey=-1;static std::string typed;static uint64_t gamesAt=0;static Screen screen=OFF;static int pick=-1;
 struct Btn{R4 r;int id;};static std::vector<Btn> btns;static int held=-1;
 // pressing: like the game's own buttons ours grow, light up and click. A short tap is shown for a moment before it does anything.
 static int popId=-1,pend=-1;static Screen pendOn=OFF;static float popG=0;static uint64_t pressAt=0;static bool popPass=false,clickNow=false;static R4 popR;
 static bool lit(int id){return held==id||pend==id;}
 struct Pop{bool m;Pop(R4 r,int id){m=mute;bool me=id==popId;if(me)popR=r;mute=popPass?!me:me;if(popPass&&me){float k=std::min(.1f,16/r.w)*popG;Z=1+k;zx=r.x+r.w/2;zy=r.y+r.h/2;}}~Pop(){mute=m;Z=1;}};
-enum{B_NEW=1,B_CLASSIC,B_BACK,B_CREATE,B_PREV,B_NEXT,B_ROLL,B_START,B_CLOSE,B_DONE,B_ADDRESS,B_JOIN,B_DEL,B_GEN,B_AI,B_KEY=50,B_GAME=100,B_SLOT=200,B_SWATCH=300,B_COLOR=400,B_TEAM=500,B_PLACE=600};
+enum{B_NEW=1,B_CLASSIC,B_BACK,B_CREATE,B_PREV,B_NEXT,B_ROLL,B_START,B_CLOSE,B_DONE,B_ADDRESS,B_JOIN,B_DEL,B_GEN,B_AI,B_RESET,B_HOT=20,B_KEY=50,B_GAME=100,B_SLOT=200,B_SWATCH=300,B_COLOR=400,B_TEAM=500,B_PLACE=600};
 // moving a starting place: the slot that is dragged, from where, and the finger
 static int dragSlot=-1,dragFrom=-1;static bool dragging=false;static float dragX=0,dragY=0,downX=0,downY=0;static void spotmark(float x,float y,int slot,float z);
 static void hit(R4 r,int id){btns.push_back({r,id});}
@@ -131,8 +132,14 @@ struct Tap{float x=0,y=0;bool up=false;int low=-9999;};static Tap taps[2];static
 void ui_menu_rect(const char*w,int y2,float cx,float cy,bool up){int k=!strcmp(w,"MultiplayerMenu")?0:!strcmp(w,"ScrollableStatisticsFrame")?1:-1;if(k<0)return;if(k)statsUp=true;Tap&t=taps[k];
   if(up!=t.up||(k?cx<=t.x:y2>=t.low)){t.low=y2;t.up=up;t.x=cx;t.y=cy;}}
 bool ui_active(){return screen!=OFF;}
+// PC: every shortcut and its key. Press one of the keys here, then the new one on the keyboard
+static void drawHotkeys(){title("Hotkeys");const bool wide=W>H;const int cols=wide?3:2,rows=(HK_COUNT+cols-1)/cols;const float w=std::min(W-10,wide?470.f:310.f),x=(W-w)/2,top=42,rh=wide?31:36,h=rows*rh+34;stone({x,top,w,h});
+  const float cwid=(w-24)/cols;for(int i=0;i<HK_COUNT;i++){const float X=x+12+cwid*(i/rows),Y=top+10+rh*(i%rows);const bool on=wantKey==i;text(hk_label(i),X+4,Y+rh/2,std::min(.5f,(cwid-66)/std::max(1.f,width(hk_label(i),1))));button(on?"...":hk_name(hk(i)),{X+cwid-60,Y+1,56,rh-3},B_HOT+i,true,.55f);}
+  text(wantKey>=0?std::string("Press the new key for \"")+hk_label(wantKey)+"\", or Escape":"Click a key to change it",W/2,top+h-14,.45f,1,0xd8e8e0);button("Reset",{W/2-125,std::min(H-42,top+h+4),120,38},B_RESET);button("Done",{W/2+5,std::min(H-42,top+h+4),120,38},B_BACK);}
+bool ui_capture(int k){if(screen!=HOTKEYS||wantKey<0)return false;if(k==27)wantKey=-1;else if(hk_set(wantKey,k)){wantKey=-1;clickNow=true;}else ui_toast("That key can't be used");return true;}
 static void go(Screen s){if(s==GAMES)gamesAt=now_ns();dragging=false;dragSlot=-1;screen=s;held=popId=pend=-1;popG=0;pick=-1;}
-static void act(int id){auto&L=match::lobby();if(id==0)return;
+void ui_hotkeys(){if(screen!=OFF)return;wantKey=-1;go(HOTKEYS);clickNow=true;}
+static void act(int id){auto&L=match::lobby();if(id==0)return;if(screen==HOTKEYS){if(id==B_BACK){wantKey=-1;go(OFF);}else if(id==B_RESET){wantKey=-1;hk_reset();}else if(id>=B_HOT&&id<B_HOT+HK_COUNT)wantKey=wantKey==id-B_HOT?-1:id-B_HOT;return;}
   if(id==B_NEW){match::search();go(GAMES);}else if(id==B_CLASSIC){go(OFF);match::search();} /* keeps finding devices nearby for the classic lobby, see net.cpp */
   else if(id==B_ADDRESS){if(typed.empty()){std::string a=match::address();size_t q=a.find(" or ");if(q!=std::string::npos)a=a.substr(0,q);q=a.rfind('.');if(q!=std::string::npos)typed=a.substr(0,q+1);}go(ADDRESS);}
   else if(id>=B_KEY&&id<=B_KEY+10){if(typed.size()<15)typed+=id==B_KEY+10?'.':(char)('0'+id-B_KEY);}else if(id==B_DEL){if(!typed.empty())typed.pop_back();}
@@ -177,8 +184,8 @@ static void drawBoard(int w,int h){float u=w>h?std::min(w/480.f,h/320.f):std::mi
   if(redo){last=k;S=u;cw=mw=(int)(bw*u);ch=mh=(int)(bh*u);W=bw;H=bh;cv.assign((size_t)cw*ch*4,0);box({0,0,W,H},0x201810,.82f);text("Player",8,12,.48f,0,0xc8d8d0);text("Flags",118,12,.48f,1,0xc8d8d0);text("Units",152,12,.48f,1,0xc8d8d0);
     for(size_t i=0;i<board.size();i++){auto&r=board[i];float yy=22+rh*i;auto&s=g_new.s[r.slot];if(r.slot==g_new.local)box({2,yy,W-4,rh-1},0x58786a,.6f);swatch({6,yy+1.5f,17,rh-4},s.color,r.out);uint32_t m=r.out?0x808080:0xffffff;text(fit(s.name,.46f*tq,s.team?56:66),28,yy+rh/2-.5f,.46f*tq,0,m);if(s.team)text("T"+std::to_string(s.team),96,yy+rh/2-.5f,.4f*tq,1,r.out?0x808080:0xb0d0c0);if(r.out)text("Defeated",138,yy+rh/2-.5f,.46f*tq,1,0x7070f0);else{text(std::to_string(r.flags),118,yy+rh/2-.5f,.46f*tq,1);bool mate=s.side==g_new.s[g_new.local].side;text(mate?std::to_string(r.units)+"/"+std::to_string(r.limit):"-",152,yy+rh/2-.5f,.46f*tq,1);}}}
   gl_overlay(cv.data(),cw,ch,redo,x/sw,y/sh,(x+bw)/sw,(y+bh)/sh);}
-static std::string key(){std::string k;auto a=[&](long v){k+=std::to_string(v)+",";};a(screen);a(pick);a(match::role());a(match::joined());a(match::playing());auto&L=match::lobby();a(L.map);a(L.gen);a(L.ai);a(L.seed);a(L.mine);for(auto&s:L.s){a(s.kind);a(s.color);a(s.team);a(s.place);k+=s.name;}if(screen==GAMES)for(auto&f:match::found()){k+=f.name;a(f.players);a(f.room);a(f.playing);}if(screen==GAMES){a(now_ns()-gamesAt>9000000000ull);a(match::other_version());}if(screen==ADDRESS)k+=typed;if(screen==LOBBY)k+=match::address();if(screen==LOBBY)a(cur?cur->done*1000+cur->gen*100+cur->map:0),a(cur?cur->seed:0),a(dragging?dragSlot:-1);return k;}
-static void paint(){back();if(screen==MODE)drawMode();else if(screen==GAMES)drawGames();else if(screen==ADDRESS)drawAddress();else if(screen==RESULTS)drawResults();else drawLobby();}
+static std::string key(){std::string k;auto a=[&](long v){k+=std::to_string(v)+",";};a(screen);a(pick);if(screen==HOTKEYS){a(wantKey);a(hk_version());}a(match::role());a(match::joined());a(match::playing());auto&L=match::lobby();a(L.map);a(L.gen);a(L.ai);a(L.seed);a(L.mine);for(auto&s:L.s){a(s.kind);a(s.color);a(s.team);a(s.place);k+=s.name;}if(screen==GAMES)for(auto&f:match::found()){k+=f.name;a(f.players);a(f.room);a(f.playing);}if(screen==GAMES){a(now_ns()-gamesAt>9000000000ull);a(match::other_version());}if(screen==ADDRESS)k+=typed;if(screen==LOBBY)k+=match::address();if(screen==LOBBY)a(cur?cur->done*1000+cur->gen*100+cur->map:0),a(cur?cur->seed:0),a(dragging?dragSlot:-1);return k;}
+static void paint(){back();if(screen==MODE)drawMode();else if(screen==HOTKEYS)drawHotkeys();else if(screen==GAMES)drawGames();else if(screen==ADDRESS)drawAddress();else if(screen==RESULTS)drawResults();else drawLobby();}
 void ui_draw(int w,int h){static std::string last,lastT;static int lw=0,lh=0;if(w<1||h<1)return;
   if(screen!=OFF){uint64_t t0=now_ns();float q=std::min(1.f,1600.f/std::max(w,h));int nw=(int)(w*q),nh=(int)(h*q);std::string k=key();std::string t=now_ns()-toastAt<4500000000ull?toast:"";k+=t;bool redo=k!=last||nw!=cw||nh!=ch;
     if(redo){last=k;cw=nw;ch=nh;S=cw>ch?std::min(cw/480.f,ch/320.f):std::min(cw/320.f,ch/480.f);W=cw/S;H=ch/S;cv.assign((size_t)cw*ch*4,0);btns.clear();{int keep=popId;popId=-1;paint();popId=keep;}
@@ -195,7 +202,18 @@ void ui_draw(int w,int h){static std::string last,lastT;static int lw=0,lh=0;if(
   last.clear();if(!patches.empty())patches.clear();if(!g_new.on&&!movie_on())return;if(!board.empty()&&!movie_on()){lastT.clear();drawBoard(w,h);return;}std::string t=match::waiting();if(t.empty()&&now_ns()-toastAt<4500000000ull)t=toast;if(t.empty()){lastT.clear();return;}
   bool redo=t!=lastT||lw!=w||lh!=h;lw=w;lh=h;float u=w>h?std::min(w/480.f,h/320.f):std::min(w/320.f,h/480.f);static float tw;if(redo){lastT=t;S=u;tw=std::min(w/u-20,width(t,.6f)+28);cw=(int)(tw*u);ch=(int)(28*u);W=tw;H=28;cv.assign((size_t)cw*ch*4,0);box({0,0,W,H},0x181410,.8f);text(t,W/2,H/2,std::min(.6f,(tw-16)/std::max(1.f,width(t,1))),1);}
   float x0=(w-cw)/2.f/w,y0=(w>h?.2f:.36f);gl_overlay(cv.data(),cw,ch,redo,x0,y0,x0+(float)cw/w,y0+(float)ch/h);}
+// The button for the attack move, made from the game's own: the plate is what its four round buttons (action, defend, clear, build)
+// have in common, and on it the red target that means "attack" elsewhere too. px: size in pixels, on: waiting for the click
+std::vector<uint8_t> attack_icon(int px,bool on){static Img plate;if(!plate.w){const Img&m=ui(0);plate.w=plate.h=64;plate.p.assign(64*64*4,0);if(m.w>=256&&m.h>=128)for(int y=0;y<64;y++)for(int x=0;x<64;x++){std::vector<std::array<int,4>> c;int al=0;for(int k=0;k<4;k++){const uint8_t*q=&m.p[4*((size_t)(64+y)*m.w+64*k+x)];al=std::max(al,(int)q[3]);const int hi=std::max(q[0],std::max(q[1],q[2])),lo=std::min(q[0],std::min(q[1],q[2]));if(q[3]>200&&hi-lo<52&&hi>34&&q[2]+12>=q[0])c.push_back({hi+lo,q[0],q[1],q[2]});}
+        uint8_t*o=&plate.p[4*((size_t)y*64+x)];const float dx=fabsf(x-32.f)/29,dy=fabsf(y-29.f)/25;const bool in=dy<=1&&dx+dy*.5f<=1;if(!in&&al<200)continue;if(c.empty()){if(!in)continue;const int n=(x*7+y*13)%9;o[0]=(uint8_t)(48+n);o[1]=(uint8_t)(66+n);o[2]=(uint8_t)(72+n);}else{std::sort(c.begin(),c.end());auto&q=c[c.size()/2];for(int k=0;k<3;k++)o[k]=(uint8_t)q[(size_t)k+1];}o[3]=255;}}
+  auto keepCv=cv;int kw=cw,kh=ch;float kS=S,kW=W,kH=H;cw=ch=px;S=px/64.f;W=H=64;cv.assign((size_t)px*px*4,0);pic(plate,{0,0,64,64},{8,2,48,48},on?1:.88f,on?0xc8e8ff:0xffffff);
+  // a ring with four marks and a dot
+  const float X=32,Y=23.8f;for(int y=0;y<px;y++)for(int x=0;x<px;x++){const float u=(x+.5f)/S-X,v=(y+.5f)/S-Y,r=hypotf(u,v),ring=fabsf(r-10.5f)-2.1f,cross=std::max(std::min(fabsf(u),fabsf(v))-1.7f,fabsf(r-12)-4.6f),d=std::min(std::min(ring,cross),r-2.7f);uint8_t*o=&cv[4*((size_t)y*px+x)];
+      const float edge=std::min(1.f,std::max(0.f,.5f-(d-1.4f)*S)),fill=std::min(1.f,std::max(0.f,.5f-d*S));const float k[3]={12,12,14};put(o,k,edge);const float t=std::min(1.f,std::max(0.f,(v+16)/32));const float f[3]={255-65*t,(on?150:96)-70*t,(on?70:62)-46*t};put(o,f,fill);}
+  text("attack",32,53.5f,.8f,1,on?0x80e0ff:0xffffff);std::vector<uint8_t> out=cv;cv=keepCv;cw=kw;ch=kh;S=kS;W=kW;H=kH;return out;}
+// one of our stone buttons as a picture, for the game's own screens
+std::vector<uint8_t> button_picture(const std::string&t,int pw,int ph,float scale,bool down){auto keepCv=cv;auto keepB=btns;int kw=cw,kh=ch,hh=held;float kS=S,kW=W,kH=H;cw=pw;ch=ph;S=scale;W=pw/scale;H=ph/scale;cv.assign((size_t)pw*ph*4,0);held=down?9999:-1;button(t,{0,0,W,H},9999);held=hh;std::vector<uint8_t> out=cv;cv=keepCv;btns=keepB;cw=kw;ch=kh;S=kS;W=kW;H=kH;return out;}
 // a key's letter for a button corner: a dark round-cornered square with the letter in the game's font. px: size in pixels
 std::vector<uint8_t> key_badge(const std::string&s,int px){auto keepCv=cv;int kw=cw,kh=ch;float kS=S,kW=W,kH=H;cw=ch=px;S=px/20.f;W=H=20;cv.assign((size_t)px*px*4,0);
-  box({1,2,18,17},0x000000,.55f);box({2,1,16,17},0x1a1612,.9f);box({2,1,16,1.2f},0x8a7a5a,.9f);text(s,10,10.4f,.7f,1,0x70e0ff);
+  box({1,2,18,17},0x000000,.55f);box({2,1,16,17},0x1a1612,.9f);box({2,1,16,1.2f},0x8a7a5a,.9f);text(s,10,10.4f,std::min(.7f,15/std::max(1.f,width(s,1))),1,0x70e0ff);
   std::vector<uint8_t> out=cv;cv=keepCv;cw=kw;ch=kh;S=kS;W=kW;H=kH;return out;}
