@@ -307,9 +307,9 @@ static std::vector<Able> ables(CPU*c){std::vector<Able> v;if(chosen.empty()||!at
 // where they are in the game's own picture, how they look (0 usual, 1 lit, 2 not now) and which picture they show:
 // a column of the game's sheet, or 10 heal, 11 speed. own: the button is the game's, we only paint it
 struct AbleView{float r[4];int icon,look;bool own;};
-static int pictureOf(CPU*c,int idx,int kind,uint32_t u){static const int col[]={-1,-1,1,6,0,-1,7,8,2};if(idx==0)return kind==1?10:11;if(idx==5)return u&&R8(R32(u+0x2c))?5:4;return col[idx];}
+static int pictureOf(CPU*c,int idx,int kind,uint32_t u){static const int col[]={-1,-1,1,6,0,-1,7,8,2};if(idx==0)return kind==1?10:11;if(idx==5)return (u&&R8(R32(u+0x2c))?5:4)+(kind==6?12:0);return col[idx];}
 void able_views(CPU*c,std::vector<AbleView>&out){out.clear();if(!live()||paused()||talking(c))return;
-  if(hero_chosen()){for(auto&h:hot)if(h.win=="HeroSelectedState"&&h.name=="FormSquad"){const uint32_t e=heroUnit(c),u=e?unit_of(c,e):0;if(!u||!leader(c,u))return;out.push_back({{h.x0,h.y0,h.x1,h.y1},pictureOf(c,0,unit_kind(c,u),u),call(c,0x5259c,{u,0})?0:2,true});return;}return;}
+  if(hero_chosen()){const uint32_t e=heroUnit(c),u=e?unit_of(c,e):0;if(!u)return;for(auto&h:hot){if(h.win!="HeroSelectedState")continue;const bool squad=h.name=="FormSquad",eye=!h.name.compare(0,7,"Stealth");if((!squad||!leader(c,u))&&!eye)continue;bool twice=false;for(auto&q:out)twice|=q.r[0]==h.x0&&q.r[1]==h.y0;if(twice)continue;const int i=squad?0:5;out.push_back({{h.x0,h.y0,h.x1,h.y1},pictureOf(c,i,unit_kind(c,u),u),call(c,0x5259c,{u,(uint32_t)i})?0:2,true});}return;}
   auto v=ables(c);float a[4];if(v.empty()||!attack_spot(c,a))return;
   // along the bottom edge: left of the attack button if they fit there, otherwise a row higher, in the middle. Measured from the left and from the bottom as you see it
   const bool l=landscape_,turned=l?stepY<0:stepX<0,low=l?a[0]<g_lw/2.f:a[1]<g_lh/2.f;const float width=l?(float)g_lh:(float)g_lw,deep=l?(float)g_lw:(float)g_lh,end=l?(turned?width-a[3]:a[1]):(turned?width-a[2]:a[0]),high=l?(low?a[2]:deep-a[0]):(low?a[3]:deep-a[1]);
@@ -335,6 +335,15 @@ bool choose_at(CPU*c,float wx,float wy){float cx,cy,W,H,z;if(!field_view(cx,cy,W
   if(!best)return false;static uint32_t t=0;if(!t)t=gmalloc(8);call(c,0x4bf50,{t,best});chosen={R32(t)};whole_group(c);return true;}
 // where the chosen ones are now, in window game units
 void chosen_marks(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(chosen.empty()||!field_view(cx,cy,W,H,z)){if(!live())chosen.clear();return;}if(paused())return;for(uint32_t h:chosen){uint32_t u=unit_of(c,h);if(!u)continue;out.push_back(W/2+((int)R32(u+0x58)-cx)/z);out.push_back(H/2+((int)R32(u+0x5c)-cy)/z);}out.push_back(z);}
+// The rings under them lie on the ground: they are drawn after the map and before everything that stands on it
+void gl_ground(const uint8_t*,int,int,const std::vector<std::array<float,4>>&);
+extern "C" void g_9aeb8(CPU*);OVERRIDE(9aeb8){const uint32_t a=A0;if(!chosen.empty()&&live()&&cmd_world()){
+  // the ring is drawn as pixel art, 32 x 16 game pixels, each blown up 4 times, with a dark rim like the game's own marks
+  static std::vector<uint8_t> ring;const int PW=32,PH=16,K=4,RW=PW*K,RH=PH*K;if(ring.empty()){std::vector<uint8_t> p((size_t)PW*PH,0);for(int y=0;y<PH;y++)for(int x=0;x<PW;x++){float dx=(x+.5f-PW/2.f)/(PW/2.f),dy=(y+.5f-PH/2.f)/(PH/2.f),d=sqrtf(dx*dx+dy*dy);
+      if(d<=1.f&&d>.80f)p[(size_t)(y*PW+x)]=1;}for(int y=0;y<PH;y++)for(int x=0;x<PW;x++)if(!p[(size_t)(y*PW+x)])for(int k=0;k<4;k++){int X=x+(k==0)-(k==1),Y=y+(k==2)-(k==3);if(X>=0&&Y>=0&&X<PW&&Y<PH&&p[(size_t)(Y*PW+X)]==1){p[(size_t)(y*PW+x)]=2;break;}}
+    ring.assign((size_t)RW*RH*4,0);for(int y=0;y<RH;y++)for(int x=0;x<RW;x++){int v=p[(size_t)((y/K)*PW+x/K)];uint8_t*q=&ring[(size_t)(y*RW+x)*4];if(v==1){q[0]=110;q[1]=255;q[2]=70;q[3]=255;}else if(v==2){q[0]=10;q[1]=50;q[2]=10;q[3]=150;}}}
+  std::vector<std::array<float,4>> at;for(uint32_t h:chosen){const uint32_t u=unit_of(c,h);if(!u)continue;const float X=(float)(int)R32(u+0x58),Y=(float)(int)R32(u+0x5c)+3;at.push_back({X-16,Y-8,X+16,Y+8});}gl_ground(ring.data(),RW,RH,at);}
+  A0=a;g_9aeb8(c);}
 // own robots that a hero has just healed (1) or made fast (2): what, x, y in window game units; the zoom at the end
 int hero_sign(CPU*,uint32_t);
 void hero_signs(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(!live()||paused()||!cmd_world()||!field_view(cx,cy,W,H,z))return;const uint32_t w=cmd_world(),me=call(c,0x41c54,{});

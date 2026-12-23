@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <algorithm>
+#include <array>
 #ifdef _WIN32
 #define GLA __stdcall
 #else
@@ -88,11 +89,11 @@ void gl_panel(bool on,float nx,float ny,float tx,float ty,float s,bool clip){pnC
 H(h_glScissor){scL[0]=A0;scL[1]=A1;scL[2]=A2;scL[3]=A3;if(pnOn&&!pnClip){A0=A1=0;A2=DW;A3=DH;}else if(pnOn){F x=(F)(int32_t)A0,h=(F)(int32_t)A3,y=DH-(int32_t)A1-h,w=(F)(int32_t)A2;F X=pnT[0]+(x-pnN[0])*pnS,Y=pnT[1]+(y-pnN[1])*pnS;I x0=(I)floorf(X),y0=(I)floorf(Y),x1=(I)ceilf(X+w*pnS),y1=(I)ceilf(Y+h*pnS);A0=x0;A1=DH-y1;A2=x1-x0;A3=y1-y0;}
   I r[4];pxrect(A0,A1,A2,A3,r);if(r[2]<0)r[2]=0;if(r[3]<0)r[3]=0;pScissor(r[0],r[1],r[2],r[3]);} H(h_glViewport){vpL[0]=A0;vpL[1]=A1;vpL[2]=A2;vpL[3]=A3;I r[4];pxrect(A0,A1,A2,A3,r);pViewport(r[0],r[1],r[2],r[3]);}
 H(h_glTexEnvi){pTexEnvi(A0,A1,A2);} H(h_glTexEnvx){if(A1==0x8573||A1==0xD1C)pTexEnvf(A0,A1,FX(A2));else pTexEnvi(A0,A1,A2);} H(h_glTexEnvxv){F v[4];for(int i=0;i<4;i++)v[i]=FX(R32(A2+4*i));pTexEnvfv(A0,A1,v);}
-static std::vector<uint32_t> fineTex;std::vector<uint8_t> flag_sheet();bool flag_sheet_is(const uint8_t*,int,int);
+static std::vector<uint32_t> fineTex;std::vector<uint8_t> flag_sheet(int);int flag_sheet_is(const uint8_t*,int,int);
 H(h_glTexParameteri){uint32_t v=A2;if(A1==0x2801&&!fineTex.empty()){I o;pGetIntegerv(0x8069,&o);for(uint32_t t:fineTex)if(t==(uint32_t)o)v=0x2703;}if(A1==0x2802||A1==0x2803)if(v==0x2900)v=0x812F;pTexParameteri(A0,A1,v);}
 H(h_glTexImage2D){uint32_t p=arg(c,8);
-  // the sheet with the action, defend and clear buttons goes up in a finer version, with smaller copies for small windows
-  if(p&&A1==0&&A3==512&&arg(c,4)==256&&arg(c,7)==0x8033&&flag_sheet_is(G+p,512,256)){int w=2048,h=1024;auto b=flag_sheet();if(b.size()==(size_t)w*h*4){I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);if(std::find(fineTex.begin(),fineTex.end(),(uint32_t)o)==fineTex.end())fineTex.push_back((uint32_t)o);for(int l=0;;l++){pTexImage2D(0xDE1,l,0x1908,w,h,0,0x1908,0x1401,b.data());if(w==1&&h==1)break;const int W=std::max(1,w/2),H=std::max(1,h/2);std::vector<uint8_t> n((size_t)W*H*4);for(int y=0;y<H;y++)for(int x=0;x<W;x++){int s[4]={0,0,0,0},e[3]={0,0,0};for(int j=0;j<2;j++)for(int i=0;i<2;i++){const uint8_t*q=&b[4*((size_t)std::min(h-1,y*2+j)*w+std::min(w-1,x*2+i))];for(int k=0;k<3;k++){s[k]+=q[k]*q[3];e[k]+=q[k];}s[3]+=q[3];}uint8_t*d=&n[4*((size_t)y*W+x)];for(int k=0;k<3;k++)d[k]=(uint8_t)(s[3]?s[k]/s[3]:e[k]/4);d[3]=(uint8_t)(s[3]/4);}b.swap(n);w=W;h=H;}pTexParameteri(0xDE1,0x2801,0x2703);pPixelStorei(0xCF5,al);return;}}
+  // the sheets with the action, defend and clear buttons and with the heroes' abilities go up in a finer version, with smaller copies for small windows
+  if(p&&A1==0&&A3==512&&arg(c,4)==256&&arg(c,7)==0x8033&&flag_sheet_is(G+p,512,256)>=0){int w=2048,h=1024;auto b=flag_sheet(flag_sheet_is(G+p,512,256));if(b.size()==(size_t)w*h*4){I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);if(std::find(fineTex.begin(),fineTex.end(),(uint32_t)o)==fineTex.end())fineTex.push_back((uint32_t)o);for(int l=0;;l++){pTexImage2D(0xDE1,l,0x1908,w,h,0,0x1908,0x1401,b.data());if(w==1&&h==1)break;const int W=std::max(1,w/2),H=std::max(1,h/2);std::vector<uint8_t> n((size_t)W*H*4);for(int y=0;y<H;y++)for(int x=0;x<W;x++){int s[4]={0,0,0,0},e[3]={0,0,0};for(int j=0;j<2;j++)for(int i=0;i<2;i++){const uint8_t*q=&b[4*((size_t)std::min(h-1,y*2+j)*w+std::min(w-1,x*2+i))];for(int k=0;k<3;k++){s[k]+=q[k]*q[3];e[k]+=q[k];}s[3]+=q[3];}uint8_t*d=&n[4*((size_t)y*W+x)];for(int k=0;k<3;k++)d[k]=(uint8_t)(s[3]?s[k]/s[3]:e[k]/4);d[3]=(uint8_t)(s[3]/4);}b.swap(n);w=W;h=H;}pTexParameteri(0xDE1,0x2801,0x2703);pPixelStorei(0xCF5,al);return;}}
 pTexImage2D(A0,A1,A2,A3,arg(c,4),0,arg(c,6),arg(c,7),p?G+p:0);}
 // ---- PVRTC
 struct Px{int r,g,b,a;};
@@ -146,6 +147,15 @@ void gl_pvrtc(const uint8_t*src,uint32_t len,int w,int h,bool two,std::vector<ui
 // our own screens: a picture over part of the window (fractions, y down)
 void gl_overlay(const uint8_t*px,int w,int h,bool changed,float x0,float y0,float x1,float y1,int which){static uint32_t t_[48];static int tw_[48],th_[48];uint32_t&t=t_[which];int&tw=tw_[which],&th=th_[which];if(!t)pGenTextures(1,&t);if(changed||w!=tw||h!=th){if(w!=tw||h!=th)tex(t,w,h);tw=w;th=h;I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);pBindTexture(0xDE1,t);pTexImage2D(0xDE1,0,0x1908,w,h,0,0x1908,0x1401,px);pBindTexture(0xDE1,(uint32_t)o);pPixelStorei(0xCF5,al);}
   F P[8],T[8];for(int k=0;k<4;k++){F u=(F)(k&1),v=(F)(k>>1);P[2*k]=(x0+u*(x1-x0))*2-1;P[2*k+1]=1-(y0+v*(y1-y0))*2;T[2*k]=u;T[2*k+1]=v;}blend_=true;blit(t,(uint32_t)sysFB,ovW,ovH,P,T,false);blend_=false;}
+// A picture lying on the battlefield, drawn with the game's own matrices: x0..y1 in dots of the map
+void gl_ground(const uint8_t*px,int w,int h,const std::vector<std::array<F,4>>&at){if(at.empty()||nogl())return;static uint32_t t=0;if(!t){pGenTextures(1,&t);tex(t,w,h);I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);pBindTexture(0xDE1,t);pTexImage2D(0xDE1,0,0x1908,w,h,0,0x1908,0x1401,px);pBindTexture(0xDE1,(uint32_t)o);pPixelStorei(0xCF5,al);}
+  static const E caps[]={0xBE2,0xB71,0xBC0,0xB44,0xB50,0xB60,0xB90};bool on[7];for(int i=0;i<7;i++){on[i]=pIsEnabled(caps[i]);pDisable(caps[i]);}I act,ct,mm,tx[2],env,bs,bd;bool t2[2];F col[4];pGetIntegerv(0x84E0,&act);pGetIntegerv(0x84E1,&ct);pGetIntegerv(0xBA0,&mm);pGetFloatv(0xB00,col);pGetIntegerv(0xBE1,&bs);pGetIntegerv(0xBE0,&bd);
+  for(int i=1;i>=0;i--){pActiveTexture(0x84C0+i);pGetIntegerv(0x8069,&tx[i]);t2[i]=pIsEnabled(0xDE1);if(i)pDisable(0xDE1);}static I(GLA*gte)(E,E,I*);if(!gte)gte=(decltype(gte))plat_glproc("glGetTexEnviv");env=0x2100;gte(0x2300,0x2200,&env);
+  pEnable(0xBE2);pBlendFunc(0x302,0x303);pEnable(0xDE1);pBindTexture(0xDE1,t);pTexEnvi(0x2300,0x2200,0x1E01);pMatrixMode(0x1702);pPushMatrix();pLoadIdentity();
+  pClientActiveTexture(0x84C1);if(ta[1].on)pDisableClientState(0x8078);pClientActiveTexture(0x84C0);if(ca.on)pDisableClientState(0x8076);pEnableClientState(0x8074);pEnableClientState(0x8078);pColor4f(1,1,1,1);
+  for(auto&q:at){const F P[8]={q[0],q[1],q[2],q[1],q[0],q[3],q[2],q[3]},T[8]={0,0,1,0,0,1,1,1};pVertexPointer(2,0x1406,0,P);pTexCoordPointer(2,0x1406,0,T);pDrawArrays(5,0,4);}
+  if(!va.on)pDisableClientState(0x8074);if(!ta[0].on)pDisableClientState(0x8078);if(ca.on)pEnableClientState(0x8076);if(ta[1].on){pClientActiveTexture(0x84C1);pEnableClientState(0x8078);}pClientActiveTexture(ct);pPopMatrix();pMatrixMode(mm);pTexEnvi(0x2300,0x2200,env);pBlendFunc(bs,bd);
+  for(int i=0;i<2;i++){pActiveTexture(0x84C0+i);pBindTexture(0xDE1,tx[i]);if(t2[i])pEnable(0xDE1);else pDisable(0xDE1);}pActiveTexture(act);for(int i=0;i<7;i++)if(on[i])pEnable(caps[i]);else pDisable(caps[i]);pColor4f(col[0],col[1],col[2],col[3]);}
 // ---- zoomed battlefield. Drawing the tiles straight at an odd scale shows seams between them, so the battlefield is drawn
 // off-screen at the normal whole-number scale and the finished picture is fitted into its panel.
 static uint32_t wFB,wTex,wRB;static int wW,wH;static F wP[8];static I wVp[4];static bool wSc;

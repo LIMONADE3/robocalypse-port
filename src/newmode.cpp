@@ -21,7 +21,7 @@ static const uint32_t BLDRGB[MAXP]={0,0,0,0,0x0060ff,0x1c3c64,0x8c9b0f,0xb4328c,
 static const uint32_t SECOND[MAXP]={0,0,0,0,0x28c8ff,0x5ca0dc,0xe17828,0x9650f5,0x1ef0c8,0,0xff78b4,0xe19650,0xeb6428,0x28b9a0,0x325fd2,0xff8c96};
 // Teams that would look too much like another one: a second colour of its own kind (painted by brightness, so it can be dark), a stronger
 // first colour, and a tint for the bare metal, in percent
-struct Look{int col;uint32_t second;int gain,metal[3];};static const Look LOOKS[]={{4,0xaa482c,138,{88,95,110}}};   // orange: navy blue
+struct Look{int col;uint32_t second;int gain,metal[3];};static const Look LOOKS[]={{4,0xaa482c,138,{88,95,110}},{8,0x323230,155,{80,88,85}}};   // orange: navy blue; toxic: black
 static const Look*lookOf(int col){for(auto&l:LOOKS)if(l.col==col)return &l;return nullptr;}
 static const int OWN=MAXP-4,BLACK=9; // colours we add to the game's four
 static int ticks=0;void guards_tick();
@@ -37,7 +37,7 @@ static uint32_t recolor2(uint32_t v,uint32_t rgb){int r=v>>11,g=v>>6&31,b=v>>1&3
 // the signs on the new flags, 14x14: flame (orange), hammer (brown), lightning (teal), crown (purple),
 // gecko (toxic), star (black), cat (pink), skull (white), snowflake (sky), fir (forest), cactus (sand), moon (indigo). k outline, 1 dark .. 4 bright
 static const char*const EMBLEM[OWN][14]={{".......k......","......k2k.....","......k22k....","..k...k232k...",".k2k..k2332k..",".k22kk233332k.",".k232k2334332k","k2232223443332","k2333233444332","k2334333444332","k2334444444332",".k23344444332k","..k122333221k.","...kkkkkkkkk.."},{"..kkkkkkkkkk..",".k3444444332k.","k344333333222k","k333222222211k","k22211111111k.",".kkkk2331kkk..","....k2331k....","....k2331k....","....k2331k....","....k2331k....","....k2331k....","....k2331k....","....k2221k....",".....kkkk....."},{".......kkkkkk.","......k44433k.",".....k44332k..","....k44332k...","...k44332k....","..k44332kkkk..",".k4443333332k.","..kkkk33322k..","....k3332k....","...k3332k.....","...k332k......","..k332k.......","..k32k........","..kkk........."},{"......kk......",".....k44k.....","kk...k43k...kk","k4k.k4332k.k4k","k33kk3332kk33k","k333343332233k","k333433332223k","k334333322223k","k333333222222k","k222222222222k",".kkkkkkkkkkkk.",".k4333333322k.",".k3332222211k.","..kkkkkkkkkk.."},
-  {".....kkkk.....","....k3443k....","....kk44kk....","....k3443k....",".kk..k44k..kk.","k33k.k43k.k33k",".k33kk43kk33k.","..kk334433kk..","....k3443k....",".kkkk3443kkkk.","k333kk43kk333k","k3kk.k33k.kk3k",".k...k333kkkk.","......kk22222k"},
+  {".....kkkk.....","....k3443k....","....kk44kk....","....k3443k....",".kk..k44k..kk.","k33k.k43k.k33k",".k33kk43kk33k.","..kk334433kk..","....k3443k....",".kkkk3443kkkk.","k333kk43kk333k","k3kk.k33kkkk3k",".k...k333222k.","......kkkkkk.."},
   {"......kk......",".....k33k.....",".....k32k.....","....k3322k....","kkkkk3322kkkkk","k333333222222k",".k3332222222k.","..k33222222k..","...k322222k...","..k33222222k..","..k3222k222k..",".k322kk.kk22k.",".k2kk.....kk2k","..k.........k."},
   {"kk..........kk","k3k........k3k","k33kkkkkkkk33k","k343333333343k","k433333333333k","k33kk3333kk33k","k33kk3333kk33k","k333333333333k","k22333kk33322k","k333k3kk3k333k","k2233k33k3322k",".k2233333322k.","..k22222222k..","...kkkkkkkk..."},
   {"...kkkkkkkk...","..k44444444k..",".k4444444443k.",".k4444444443k.","k44kkk44kkk43k","k44kkk44kkk43k","k44kkk44kkk43k",".k4444kk4443k.",".k3444kk4433k.","..kk444443kk..","...k434343k...","...k434343k...","...k3k3k3k....","....k.k.k....."},

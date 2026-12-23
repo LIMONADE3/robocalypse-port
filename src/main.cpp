@@ -223,16 +223,12 @@ bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&
   return !quit;}
 void plat_present(){present(true);}
 // the box being dragged, and corners around every chosen robot
-// what a hero did for a robot, above its head: a heart or a lightning bolt (the pictures of the game's shop)
-static void drawSigns(int w,int h){if(signs.size()<4||ui_active()||movie_on())return;float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);const float z=signs.back();static const int at[2][4]={{1,3,32,29},{5,39,25,36}};static std::vector<uint8_t> pic[2];static bool up[2];
-  for(size_t i=0;i+3<signs.size();i+=3){const int k=(int)signs[i]-1;const int*a=at[k];if(pic[k].empty()&&!ui_picture(90,a[0],a[1],a[2],a[3],a[2]*2,a[3]*2,pic[k]))return;const float hh=6.5f/z*u,hw=hh*a[2]/a[3],X=x0+signs[i+1]*u,Y=y0+(signs[i+2]-42/z)*u;if(X<0||Y<0||X>w||Y>h)continue;gl_overlay(pic[k].data(),a[2]*2,a[3]*2,!up[k],(X-hw)/w,(Y-hh)/h,(X+hw)/w,(Y+hh)/h,33+k);up[k]=true;}}
-static void drawChosen(int w,int h){if(marks.empty()&&!boxing)return;static std::vector<uint8_t> px(4,0);px={90,255,90,230};static bool up2=false;float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);
+// what a hero did for a robot, above its head: a heart or a lightning bolt, a dot of it as large as a dot of the battlefield
+std::vector<uint8_t> sign_picture(int,int,int&,int&);
+static void drawSigns(int w,int h){if(signs.size()<4||ui_active()||movie_on())return;float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);const float z=signs.back();static std::vector<uint8_t> pic[2];static int W[2],H[2];static bool up[2];const int K=8;
+  for(size_t i=0;i+3<signs.size();i+=3){const int k=(int)signs[i]-1;if(pic[k].empty())pic[k]=sign_picture(k,K,W[k],H[k]);const float hw=W[k]/(2.f*K)/z*u,hh=H[k]/(2.f*K)/z*u,X=x0+signs[i+1]*u,Y=y0+(signs[i+2]-41/z)*u;if(X<0||Y<0||X>w||Y>h)continue;gl_overlay(pic[k].data(),W[k],H[k],!up[k],(X-hw)/w,(Y-hh)/h,(X+hw)/w,(Y+hh)/h,33+k);up[k]=true;}}
+static void drawChosen(int w,int h){if(!boxing)return;static std::vector<uint8_t> px(4,0);px={90,255,90,230};static bool up2=false;float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);
   float t=std::max(1.f,(float)w/1200);auto line=[&](float a,float b,float c2,float d){gl_overlay(px.data(),1,1,!up2,a/w,b/h,c2/w,d/h,3);up2=true;};
-  // the ring is drawn as pixel art, 32 x 16 game pixels, each blown up 4 times, with a dark rim like the game's own marks
-  static std::vector<uint8_t> ring;const int PW=32,PH=16,K=4,RW=PW*K,RH=PH*K;if(ring.empty()){std::vector<uint8_t> p((size_t)PW*PH,0);for(int y=0;y<PH;y++)for(int x=0;x<PW;x++){float dx=(x+.5f-PW/2.f)/(PW/2.f),dy=(y+.5f-PH/2.f)/(PH/2.f),d=sqrtf(dx*dx+dy*dy);
-      if(d<=1.f&&d>.80f)p[(size_t)(y*PW+x)]=1;}for(int y=0;y<PH;y++)for(int x=0;x<PW;x++)if(!p[(size_t)(y*PW+x)])for(int k=0;k<4;k++){int X=x+(k==0)-(k==1),Y=y+(k==2)-(k==3);if(X>=0&&Y>=0&&X<PW&&Y<PH&&p[(size_t)(Y*PW+X)]==1){p[(size_t)(y*PW+x)]=2;break;}}
-    ring.assign((size_t)RW*RH*4,0);for(int y=0;y<RH;y++)for(int x=0;x<RW;x++){int v=p[(size_t)((y/K)*PW+x/K)];uint8_t*q=&ring[(size_t)(y*RW+x)*4];if(v==1){q[0]=110;q[1]=255;q[2]=70;q[3]=255;}else if(v==2){q[0]=10;q[1]=50;q[2]=10;q[3]=150;}}}
-  static bool upr=false;if(marks.size()>=3){float z=marks.back(),hw=16.f/z*u,hh=8.f/z*u;for(size_t i=0;i+1<marks.size()-1;i+=2){float X=x0+marks[i]*u,Y=y0+marks[i+1]*u+3.f/z*u;gl_overlay(ring.data(),RW,RH,!upr,(X-hw)/w,(Y-hh)/h,(X+hw)/w,(Y+hh)/h,2);upr=true;}}
   if(boxing){int ww,wh;winsize(&ww,&wh);const float kx=(float)w/std::max(1,ww),ky=(float)h/std::max(1,wh);if(!PC)t=std::max(2.f,std::max(w,h)/600.f);float a=std::min(boxA[0],boxB[0])*kx,b=std::max(boxA[0],boxB[0])*kx,cc=std::min(boxA[1],boxB[1])*ky,d=std::max(boxA[1],boxB[1])*ky;line(a,cc,b,cc+t);line(a,d-t,b,d);line(a,cc,a+t,d);line(b-t,cc,b,d);}}
 // the key for each button, in a corner of it
 // a rectangle in the game's own picture -> the window. gl_map goes the other way: take it at three points and turn the straight-line map round

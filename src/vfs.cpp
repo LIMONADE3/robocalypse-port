@@ -61,8 +61,8 @@ H(h_fopen){std::string p=gs(A0),m=gs(A1);GF*f=new GF;bool w=m[0]=='w',a=m[0]=='a
   if(w||a||plus){f->host=vfs_host(p);f->wr=true;f->ap=a;ok=!f->host.empty();if(ok&&!w)ok=vfs_read(p,f->d)||a;if(w)f->dirty=true;if(a)f->pos=f->d.size();}else ok=vfs_read(p,f->d);
   if(g_verbose)logf_("fopen %s %s -> %s",p.c_str(),m.c_str(),ok?"ok":"FAIL");if(!ok){delete f;W32(c->err,2);RET(0);}
   hero_texts(p,f->d);
-  // the two squad buttons are gone from the game's sheet: ours are painted there instead (see able_icon)
-  if(p.size()>9&&p.compare(p.size()-9,9,"pvr/1.pvr")==0&&f->d.size()>=52+512*2*144)for(int y=0;y<144;y++)for(int x=0;x<512;x++)if((x>=144&&x<192)||x>=432){f->d[52+2*(size_t)(y*512+x)]=0;f->d[53+2*(size_t)(y*512+x)]=0;}
+  // the two squad buttons and the eyes are gone from the game's sheet: ours are painted there instead (see able_icon)
+  if(p.size()>9&&p.compare(p.size()-9,9,"pvr/1.pvr")==0&&f->d.size()>=52+512*2*144)for(int y=0;y<144;y++)for(int x=0;x<512;x++)if((x>=144&&x<288)||x>=432){f->d[52+2*(size_t)(y*512+x)]=0;f->d[53+2*(size_t)(y*512+x)]=0;}
 if(g_pc&&(p.find("triggers.bin")!=std::string::npos||p.find("dialogs.bin")!=std::string::npos||p.find("hints.bin")!=std::string::npos))pc_text(f->d);
   f->ui=p.find("wiiuielements.bin")!=std::string::npos;
   uint32_t h=gmalloc(96);memset(G+h,0,96);std::lock_guard<std::mutex> l(fm);files[h]=f;RET(h);}
