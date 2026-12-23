@@ -159,7 +159,7 @@ OVERRIDE(85c0){if(!g_new.on){g_85c0(c);return;}int p=(int16_t)A0,k=(int)A1;RET(p
 uint32_t newmode_stat(int p,int k){return score[p&15][k];}
 // the mission is created with our player list
 static void forget_held();
-extern "C" void g_9b484(CPU*);OVERRIDE(9b484){forget_held();if(!g_new.on){g_9b484(c);return;}ticks=0;call(c,0xc445c,{g_new.seed%1000000+1001});static uint32_t mem=0;if(!mem)mem=gmalloc(9*MAXP);uint32_t sp=c->r[13];bool ai=false;for(int i=0;i<g_new.n;i++){W32(mem+4*i,(uint32_t)g_new.s[i].side);W32(mem+4*MAXP+4*i,(uint32_t)g_new.s[i].color);W8(mem+8*MAXP+i,g_new.s[i].kind==2);ai|=g_new.s[i].kind==2;}
+void groups_clear();extern "C" void g_9b484(CPU*);OVERRIDE(9b484){forget_held();groups_clear();if(!g_new.on){g_9b484(c);return;}ticks=0;call(c,0xc445c,{g_new.seed%1000000+1001});static uint32_t mem=0;if(!mem)mem=gmalloc(9*MAXP);uint32_t sp=c->r[13];bool ai=false;for(int i=0;i<g_new.n;i++){W32(mem+4*i,(uint32_t)g_new.s[i].side);W32(mem+4*MAXP+4*i,(uint32_t)g_new.s[i].color);W8(mem+8*MAXP+i,g_new.s[i].kind==2);ai|=g_new.s[i].kind==2;}
 #ifdef ROBO_TEST
   if(getenv("ROBO_CALM")){ai=false;for(int i=0;i<g_new.n;i++)W8(mem+8*MAXP+i,0);}
 #endif

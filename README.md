@@ -31,7 +31,9 @@ PC controls in a mission:
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
 | Z, X, C | nothing chosen: Action (attack) flag, Defend flag, then click where; clear flags |
 | Z, X, C, V, B, N | a building chosen: order the first, second ... unit or hero at once (each button shows its letter). An empty pad: show that building, press again to build it. A hero chosen: use its abilities. A group with heroes in it: the abilities of all of them, hero after hero; anvil and fake flag then wait for a click on the ground |
-| 1, 2 | choose your first / second hero, in the order they were made |
+| F1, F2 | choose your first / second hero, in the order they were made |
+| Ctrl + 1 ... 9, 0 | make a control group of the robots and heroes that are chosen now. Its sign appears at the top left: the number, the head of the kind it has most of, and how many are in it |
+| 1 ... 9, 0 (or click the sign) | choose that group again. Twice quickly: the camera goes there too |
 | H | go to the headquarters and choose it |
 | Esc | press the X at the right edge while there is one, otherwise the pause menu, and back |
 

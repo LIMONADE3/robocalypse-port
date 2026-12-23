@@ -1,5 +1,6 @@
 // OpenGL ES 1.1 -> desktop GL 2.x compatibility profile or native GLES 1.1 (Android)
 #include "rt.h"
+#include "skin.h"
 #ifdef ROBO_TEST
 #include <unistd.h>
 #include <stdlib.h>
@@ -76,7 +77,7 @@ H(h_glDrawArrays){if(nogl())return;if(!A2||!va.on)return;prep(A1,A1+A2-1);pDrawA
 void shine_quad(uint32_t v,int stride);
 H(h_glDrawElements){if(nogl())return;if(A1==6&&va.t==0x1402&&va.st)shine_quad(va.p,va.st);if(!A1||!va.on)return;uint32_t lo=~0u,hi=0;for(uint32_t i=0;i<A1;i++){uint32_t x=A2==0x1401?R8(A3+i):R16(A3+2*i);lo=std::min(lo,x);hi=std::max(hi,x);}prep(lo,hi);pDrawElements(A0,A1,A2,G+A3);}
 H(h_glAlphaFuncx){pAlphaFunc(A0,FX(A1));} H(h_glBindTexture){pBindTexture(A0,A1);} H(h_glBlendFunc){pBlendFunc(A0,A1);} H(h_glClear){pClear(A0);} H(h_glClearColor){pClearColor(u2f(A0),u2f(A1),u2f(A2),u2f(A3));} H(h_glColor4x){pColor4f(FX(A0),FX(A1),FX(A2),FX(A3));}
-H(h_glDeleteTextures){pDeleteTextures(A0,(uint32_t*)(void*)(G+A1));} H(h_glGenTextures){pGenTextures(A0,(uint32_t*)(void*)(G+A1));} H(h_glDepthMask){pDepthMask((uint8_t)A0);} H(h_glDisable){pDisable(A0);} H(h_glEnable){pEnable(A0);}
+H(h_glGenTextures){pGenTextures(A0,(uint32_t*)(void*)(G+A1));} H(h_glDepthMask){pDepthMask((uint8_t)A0);} H(h_glDisable){pDisable(A0);} H(h_glEnable){pEnable(A0);}
 H(h_glGetError){pGetError();RET(0);} H(h_glGetFloatv){pGetFloatv(A0,(F*)(void*)(G+A1));} H(h_glGetIntegerv){I v[16]={0};pGetIntegerv(A0,v);if(A0==0xBA2||A0==0xC10){for(int i=0;i<4;i++)W32(A1+4*i,A0==0xBA2?vpL[i]:scL[i]);return;}if(A0==0xD33&&v[0]>1024)v[0]=1024;if(A0==0x84E2&&v[0]>2)v[0]=2;int n=A0==0xD3A?2:A0==0xC10?4:1;for(int i=0;i<n;i++)W32(A1+4*i,v[i]);}
 H(h_glGetString){static uint32_t x=gstrdup("GL_OES_framebuffer_object GL_IMG_texture_compression_pvrtc GL_OES_rgb8_rgba8 GL_OES_depth24 GL_OES_blend_subtract GL_OES_compressed_paletted_texture GL_EXT_texture_env_combine"),y=gstrdup("OpenGL ES-CM 1.1");RET(A0==0x1F03?x:y);}
 H(h_glIsEnabled){RET(pIsEnabled(A0));} static F wC[16];H(h_glLoadIdentity){(void)c;I m;if(wOn&&(pGetIntegerv(0xBA0,&m),m==0x1701))pLoadMatrixf(wC);else pLoadIdentity();} H(h_glLoadMatrixf){pLoadMatrixf((F*)(void*)(G+A0));} H(h_glLoadMatrixx){F m[16];for(int i=0;i<16;i++)m[i]=FX(R32(A0+4*i));pLoadMatrixf(m);} H(h_glMatrixMode){pMatrixMode(A0);}
@@ -89,11 +90,16 @@ void gl_panel(bool on,float nx,float ny,float tx,float ty,float s,bool clip){pnC
 H(h_glScissor){scL[0]=A0;scL[1]=A1;scL[2]=A2;scL[3]=A3;if(pnOn&&!pnClip){A0=A1=0;A2=DW;A3=DH;}else if(pnOn){F x=(F)(int32_t)A0,h=(F)(int32_t)A3,y=DH-(int32_t)A1-h,w=(F)(int32_t)A2;F X=pnT[0]+(x-pnN[0])*pnS,Y=pnT[1]+(y-pnN[1])*pnS;I x0=(I)floorf(X),y0=(I)floorf(Y),x1=(I)ceilf(X+w*pnS),y1=(I)ceilf(Y+h*pnS);A0=x0;A1=DH-y1;A2=x1-x0;A3=y1-y0;}
   I r[4];pxrect(A0,A1,A2,A3,r);if(r[2]<0)r[2]=0;if(r[3]<0)r[3]=0;pScissor(r[0],r[1],r[2],r[3]);} H(h_glViewport){vpL[0]=A0;vpL[1]=A1;vpL[2]=A2;vpL[3]=A3;I r[4];pxrect(A0,A1,A2,A3,r);pViewport(r[0],r[1],r[2],r[3]);}
 H(h_glTexEnvi){pTexEnvi(A0,A1,A2);} H(h_glTexEnvx){if(A1==0x8573||A1==0xD1C)pTexEnvf(A0,A1,FX(A2));else pTexEnvi(A0,A1,A2);} H(h_glTexEnvxv){F v[4];for(int i=0;i<4;i++)v[i]=FX(R32(A2+4*i));pTexEnvfv(A0,A1,v);}
-static std::vector<uint32_t> fineTex;std::vector<uint8_t> flag_sheet(int);int flag_sheet_is(const uint8_t*,int,int);
+// the sheets of the menus and buttons go up in a finer version of our own (skin.cpp, flag_sheet), with smaller copies for small windows
+static std::vector<uint32_t> fineTex;std::vector<uint8_t> ui_sheet(int n,int k,int&w,int&h);
+static void coarse(uint32_t t){fineTex.erase(std::remove(fineTex.begin(),fineTex.end(),t),fineTex.end());}
+H(h_glDeleteTextures){for(uint32_t i=0;i<A0;i++)coarse(R32(A1+4*i));pDeleteTextures(A0,(uint32_t*)(void*)(G+A1));}
+static bool fine(const uint8_t*p,uint32_t size){I o;pGetIntegerv(0x8069,&o);coarse((uint32_t)o);const int n=skin_which(p,size);if(n<0)return false;int w,h;auto b=ui_sheet(n,4,w,h);if(b.size()!=(size_t)w*h*4||!w)return false;I al;pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);fineTex.push_back((uint32_t)o);
+  for(int l=0;;l++){pTexImage2D(0xDE1,l,0x1908,w,h,0,0x1908,0x1401,b.data());if(w==1&&h==1)break;const int W=std::max(1,w/2),H=std::max(1,h/2);std::vector<uint8_t> t((size_t)W*H*4);
+    for(int y=0;y<H;y++){const uint8_t*r0=&b[4*(size_t)std::min(h-1,y*2)*w],*r1=&b[4*(size_t)std::min(h-1,y*2+1)*w];uint8_t*d=&t[4*(size_t)y*W];for(int x=0;x<W;x++,d+=4){const int a=4*std::min(w-1,x*2),e=4*std::min(w-1,x*2+1);const uint8_t*q[4]={r0+a,r0+e,r1+a,r1+e};const int A=q[0][3]+q[1][3]+q[2][3]+q[3][3];for(int k=0;k<3;k++)d[k]=(uint8_t)(A?(q[0][k]*q[0][3]+q[1][k]*q[1][3]+q[2][k]*q[2][3]+q[3][k]*q[3][3])/A:(q[0][k]+q[1][k]+q[2][k]+q[3][k])/4);d[3]=(uint8_t)(A/4);}}b.swap(t);w=W;h=H;}
+  pTexParameteri(0xDE1,0x2801,0x2703);pPixelStorei(0xCF5,al);return true;}
 H(h_glTexParameteri){uint32_t v=A2;if(A1==0x2801&&!fineTex.empty()){I o;pGetIntegerv(0x8069,&o);for(uint32_t t:fineTex)if(t==(uint32_t)o)v=0x2703;}if(A1==0x2802||A1==0x2803)if(v==0x2900)v=0x812F;pTexParameteri(A0,A1,v);}
-H(h_glTexImage2D){uint32_t p=arg(c,8);
-  // the sheets with the action, defend and clear buttons and with the heroes' abilities go up in a finer version, with smaller copies for small windows
-  if(p&&A1==0&&A3==512&&arg(c,4)==256&&arg(c,7)==0x8033&&flag_sheet_is(G+p,512,256)>=0){int w=2048,h=1024;auto b=flag_sheet(flag_sheet_is(G+p,512,256));if(b.size()==(size_t)w*h*4){I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);if(std::find(fineTex.begin(),fineTex.end(),(uint32_t)o)==fineTex.end())fineTex.push_back((uint32_t)o);for(int l=0;;l++){pTexImage2D(0xDE1,l,0x1908,w,h,0,0x1908,0x1401,b.data());if(w==1&&h==1)break;const int W=std::max(1,w/2),H=std::max(1,h/2);std::vector<uint8_t> n((size_t)W*H*4);for(int y=0;y<H;y++)for(int x=0;x<W;x++){int s[4]={0,0,0,0},e[3]={0,0,0};for(int j=0;j<2;j++)for(int i=0;i<2;i++){const uint8_t*q=&b[4*((size_t)std::min(h-1,y*2+j)*w+std::min(w-1,x*2+i))];for(int k=0;k<3;k++){s[k]+=q[k]*q[3];e[k]+=q[k];}s[3]+=q[3];}uint8_t*d=&n[4*((size_t)y*W+x)];for(int k=0;k<3;k++)d[k]=(uint8_t)(s[3]?s[k]/s[3]:e[k]/4);d[3]=(uint8_t)(s[3]/4);}b.swap(n);w=W;h=H;}pTexParameteri(0xDE1,0x2801,0x2703);pPixelStorei(0xCF5,al);return;}}
+H(h_glTexImage2D){uint32_t p=arg(c,8);const uint32_t ty=arg(c,7),w=A3,h=arg(c,4);if(A0==0xDE1&&A1==0&&p&&fine(G+p,w*h*(ty==0x1401?4:2)))return;
 pTexImage2D(A0,A1,A2,A3,arg(c,4),0,arg(c,6),arg(c,7),p?G+p:0);}
 // ---- PVRTC
 struct Px{int r,g,b,a;};
@@ -115,7 +121,7 @@ static void pvrtc(const uint8_t*src,uint32_t len,int w,int h,bool two,std::vecto
     if(two){int md_=mm[bi];if(!md_||((x^y)&1)==0)m=M(x,y);else if(md_==1)m=(M(x-1,y)+M(x+1,y)+M(x,y-1)+M(x,y+1)+2)/4;else if(md_==2)m=(M(x-1,y)+M(x+1,y)+1)/2;else m=(M(x,y-1)+M(x,y+1)+1)/2;}
     else{int k=md[bi]>>(2*((y&3)*4+(x&3)))&3;if(hard[bi]){m=k==0?0:k==3?8:4;punch=k==2;}else{static const int q[4]={0,3,5,8};m=q[k];}}
     uint8_t*o=&out[((size_t)y*w+x)*4];for(int k=0;k<4;k++){int v=(a[k]*(8-m)+b[k]*m)/8;o[k]=(uint8_t)(v>255?255:v);}if(punch)o[3]=0;}}
-H(h_glCompressedTexImage2D){uint32_t w=A3,h=arg(c,4),n=arg(c,6),p=arg(c,7);std::vector<uint8_t> o;if(A2<0x8C00||A2>0x8C03){logf_("compressed format %x",A2);return;}pvrtc(G+p,n,w,h,A2&1,o);I al;pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);pTexImage2D(A0,A1,0x1908,w,h,0,0x1908,0x1401,o.data());pPixelStorei(0xCF5,al);}
+H(h_glCompressedTexImage2D){uint32_t w=A3,h=arg(c,4),n=arg(c,6),p=arg(c,7);std::vector<uint8_t> o;if(A2<0x8C00||A2>0x8C03){logf_("compressed format %x",A2);return;}if(!A1&&fine(G+p,n))return;pvrtc(G+p,n,w,h,A2&1,o);I al;pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);pTexImage2D(A0,A1,0x1908,w,h,0,0x1908,0x1401,o.data());pPixelStorei(0xCF5,al);}
 // ---- presentation
 void gl_dump(const char*path,int w,int h){pBindFramebuffer(0x8D40,(uint32_t)sysFB);std::vector<uint8_t> b((size_t)w*h*4);I al;pGetIntegerv(0xD05,&al);pPixelStorei(0xD05,1);pReadPixels(0,0,w,h,0x1908,0x1401,b.data());pPixelStorei(0xD05,al);pBindFramebuffer(0x8D40,curFB);
   FILE*f=fopen(path,"wb");if(!f)return;fprintf(f,"P6\n%d %d\n255\n",w,h);for(int y=h-1;y>=0;y--)for(int x=0;x<w;x++)fwrite(&b[((size_t)y*w+x)*4],1,3,f);fclose(f);}
@@ -175,9 +181,9 @@ void gl_world_begin(int x,int y,int w,int h,float z){if(wOn||!drawFB)return;F uw
 static uint32_t eT[2];static F eV[6];static bool eOn=false;
 void gl_edge_art(int which,const uint8_t*px,int w,int h){pGenTextures(1,&eT[which]);I o,al;pGetIntegerv(0x8069,&o);pGetIntegerv(0xCF5,&al);pPixelStorei(0xCF5,4);pBindTexture(0xDE1,eT[which]);pTexParameteri(0xDE1,0x2801,0x2601);pTexParameteri(0xDE1,0x2800,0x2601);pTexParameteri(0xDE1,0x2802,which?0x812F:0x8370);pTexParameteri(0xDE1,0x2803,0x8370);pTexImage2D(0xDE1,0,0x1908,w,h,0,0x1908,0x1401,px);pBindTexture(0xDE1,(uint32_t)o);pPixelStorei(0xCF5,al);}
 void gl_edge(float x,float y,float w,float h,float mw,float mh){F v[6]={x,y,w,h,mw,mh};memcpy(eV,v,sizeof v);eOn=true;}
-static void edges(){eOn=false;if(!eT[0]||!eT[1])return;F x=eV[0],y=eV[1],w=eV[2],h=eV[3],mw=eV[4],mh=eV[5];const F f=13,in=1.5f;if(x>=in&&y>=in&&x+w<=mw-in&&y+h<=mh-in)return;
+static void edges(){eOn=false;if(!eT[0]||!eT[1])return;F x=eV[0],y=eV[1],w=eV[2],h=eV[3],mw=eV[4],mh=eV[5];const F f=13,in=6;if(x>=in&&y>=in&&x+w<=mw-in&&y+h<=mh-in)return;
   auto quad=[&](uint32_t t,const F*q,const F*T){F P[8];for(int i=0;i<4;i++){F a=q[2*i]-x,b=q[2*i+1]-y,X,Y;switch(ori_){case 0:X=b;Y=w-a;break;case 1:X=h-b;Y=a;break;case 2:X=w-a;Y=h-b;break;default:X=a;Y=b;}P[2*i]=X*g_scale/wW*2-1;P[2*i+1]=1-Y*g_scale/wH*2;}F TT[8];memcpy(TT,T,sizeof TT);blit(t,wFB,wW,wH,P,TT,false);};
-  auto plate=[&](F a,F b,F c,F d){a=std::max(a,x-9);b=std::max(b,y-9);c=std::min(c,x+w+9);d=std::min(d,y+h+9);if(a>=c||b>=d)return;F q[8]={a,b,c,b,a,d,c,d},T[8];for(int i=0;i<8;i++)T[i]=q[i]/420;quad(eT[0],q,T);};
+  auto plate=[&](F a,F b,F c,F d){a=std::max(a,x-9);b=std::max(b,y-9);c=std::min(c,x+w+9);d=std::min(d,y+h+9);if(a>=c||b>=d)return;F q[8]={a,b,c,b,a,d,c,d},T[8];for(int i=0;i<8;i++)T[i]=q[i]/192;quad(eT[0],q,T);};
   const F far=100000;plate(-far,-far,far,0);plate(-far,mh,far,far);plate(-far,0,0,mh);plate(mw,0,far,mh);blend_=true;const F L=160*f/11;
   struct Q{F a[8];F n;bool on;}q[4]={{{-f,-f,in,in,-f,mh+f,in,mh-in},mh,x<in},{{mw+f,-f,mw-in,in,mw+f,mh+f,mw-in,mh-in},mh,x+w>mw-in},{{-f,-f,in,in,mw+f,-f,mw-in,in},mw,y<in},{{-f,mh+f,in,mh-in,mw+f,mh+f,mw-in,mh-in},mw,y+h>mh-in}};
   for(auto&e:q)if(e.on){F T[8]={0,-f/L,1,in/L,0,(e.n+f)/L,1,(e.n-in)/L};quad(eT[1],e.a,T);}blend_=false;}

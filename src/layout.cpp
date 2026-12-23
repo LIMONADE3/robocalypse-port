@@ -2,6 +2,7 @@
 // Any-aspect-ratio support. The game places everything on a 320x480 screen; these replace the few functions that know that.
 // g_lw x g_lh is the game-unit size of the real screen held upright (never smaller than 320x480).
 #include "rt.h"
+#include "skin.h"
 #include "keys.h"
 #include "lobby.h"
 #include "cursor.h"
@@ -31,15 +32,22 @@ OVERRIDE(d1d70){uint32_t p=A1;int x=S32(p),y=S32(p+4),x2=S32(p+8),y2=S32(p+12);i
 // ---- which window does an element record belong to?
 struct Win{uint32_t a,b;std::string name;bool mission;};static std::vector<Win> wins;
 static const std::set<std::string> MIS={"FlagButtons","HeroSelectedState","HQSelectedState","CYSelectedState","TurretSelectedState","HFSelectedState","ConstrSlotState","ResearchState","MissionMap","Minimap","InfoPanel","PausePanelSP","PausePanelMP","CommonMissionUI","CommonInvertedMissionUI","DIALOG","DIALOG_Tutorial","NOTIFY","Objectives"};
+// The buttons were thrown on their plates a little crooked, each row a few dots further left or right. On smooth steel that looks like a mistake
+static void straight(const std::string&win,uint32_t at){std::vector<uint32_t> b;const uint32_t n=R32(at);uint32_t q=at+4;for(uint32_t i=0;i<n&&i<200;i++){if(R32(q)==1)b.push_back(q+12);q+=R32(q+44);}auto I=[](uint32_t a){return (int)R32(a);};
+  for(int ax=0;ax<2;ax++){std::set<uint32_t> did;for(uint32_t r:b){if(did.count(r))continue;const uint32_t o=4*(uint32_t)ax;int lo=I(r+o),hi=lo;std::vector<uint32_t> g;for(uint32_t t:b)if(!did.count(t)&&I(t+8)-I(t)==I(r+8)-I(r)&&I(t+12)-I(t+4)==I(r+12)-I(r+4)&&abs(I(t+o)-I(r+o))<=(ax?3:9)&&I(t+8)-I(t)>60){g.push_back(t);lo=std::min(lo,I(t+o));hi=std::max(hi,I(t+o));}
+      const int to=(lo+hi)/2+(win=="MainMenu"&&!ax?4:0);for(uint32_t t:g){did.insert(t);const int d=to-I(t+o);W32(t+o,(uint32_t)(I(t+o)+d));W32(t+8+o,(uint32_t)(I(t+8+o)+d));}}}
+  if(win.compare(0,10,"PausePanel"))return;for(uint32_t r:b){const int y=I(r+4),to=y==-240?-238:y==-200?-184:y==-134?-130:y;W32(r+4,(uint32_t)to);W32(r+12,(uint32_t)(to+56));}}   // and the pause menu's three evenly
 void ui_loaded(uint32_t p,uint32_t n){static uint32_t base=0,got=0;if(!got)base=p;got+=n;if(got!=153392)return;got=0;
   // PC: nothing vibrates, so the second box of the options switches our mouse pointer. Its label has room for nine letters
   if(g_pc){static const char was[10]="Vibration",now[10]="Cursor";for(uint32_t q=base;q+40<base+153392;q+=4){uint32_t k=0;while(k<10&&R32(q+4*k)==(uint8_t)was[k])k++;if(k==10)for(k=0;k<10;k++)W32(q+4*k,(uint8_t)now[k]);}}
+  {uint32_t o=base+4;for(uint32_t i=0;i<R32(base);i++){const uint32_t sz=R32(o+8);const std::string nm=gs(o+R32(o+4));if(!MIS.count(nm)||!nm.compare(0,10,"PausePanel"))straight(nm,o+R32(o));o+=sz;}}
   wins.clear();uint32_t o=base+4;for(uint32_t i=0;i<R32(base);i++){uint32_t sz=R32(o+8);std::string nm=gs(o+R32(o+4));wins.push_back({o,o+sz,nm,MIS.count(nm)!=0});o+=sz;}if(g_verbose)logf_("ui table at %x, %zu windows",base,wins.size());}
 static Win*winof(uint32_t a){for(auto&w:wins)if(a>=w.a&&a<w.b)return &w;return nullptr;}
 // element rectangle relative to the screen centre + edge anchors (1 left, 2 right, 4 top, 8 bottom) -> screen rectangle
 static const int PARK=3000; // PC: the small panels live up here, out of everything's way; see panels() below
 static const float FLAGS=.7f;
 // what can be built: icons half as large, in a block next to the (also smaller) Build and Cancel buttons at the bottom right
+static const float HEROES=.64f;
 static const float ICONS=.5f,NOTE=.5f;static bool buildMenu(const std::string&n){return n=="HQSelectedState"||n=="CYSelectedState"||n=="HFSelectedState"||n=="ConstrSlotState"||n=="ResearchState"||n=="TurretSelectedState";}
 // the label on those buttons: drawn by the button code with a size of 1; A0 is the text inside the button (button+64)
 extern "C" void g_b0bf4(CPU*);
@@ -63,6 +71,9 @@ OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up
       int cx=(x1+x2)/2,cy=(y1+y2)/2,ml=0,mt=0;bool outside=x2<=0||x1>=320||y2<=0||y1>=320; // outside: black edges around the field
       if(g_pc&&w->name=="FlagButtons"){x1=320-(int)lrintf((320-x1)*FLAGS);x2=320-(int)lrintf((320-x2)*FLAGS);y1=320-(int)lrintf((320-y1)*FLAGS);y2=320-(int)lrintf((320-y2)*FLAGS);} // action, defend, clear: smaller
 
+      // the heroes: smaller, side by side right above the map. Each has a place of 72 rows with the picture and two bars below it
+      if(g_pc&&w->name=="MissionMap"&&x1<4&&(x2-x1==60||x2-x1==40)&&y1>=32&&y2<=32+3*72+16){const int n=std::min(2,(y1-32)/72+((y1-32)%72<14&&x2-x1==40?-1:0));const float k=HEROES;const int low=fh-panelSize()-3,left=2+(int)lrintf(n*62*k)-(x2-x1==40?(int)lrintf(5*k):0);
+        x2=left+(int)lrintf((x2+16)*k);x1=left+(int)lrintf((x1+16)*k);y1=low-(int)lrintf((102+72*n-y1)*k);y2=low-(int)lrintf((102+72*n-y2)*k);if(!up){int t=(g_lw-(g_lh-hud()))/2;x1+=t;x2+=t;y1-=t;y2-=t;}W32(o,x1);W32(o+4,y1);W32(o+8,x2);W32(o+12,y2);return;}
       if(g_pc&&!outside&&up){mt=panelSize();ey-=2*mt;}                                       // keep buttons clear of the corner panels
       if(g_pc&&buildMenu(w->name)&&x2-x1!=72){bool side=x1==256;float k=side?FLAGS:ICONS,from=side?320.f:256.f,to=side?320.f:320-64*FLAGS-26;   /* the third column reached under Build (Pyro could not be built) */auto X=[&](int x){return (int)lrintf(to-(from-x)*k);};auto Y=[&](int y){return (int)lrintf(320-(320-y)*k);};
         x1=X(x1)+ex;x2=X(x2)+ex;y1=Y(y1)+mt+ey;y2=Y(y2)+mt+ey;if(!up){int t=(g_lw-(g_lh-hud()))/2;x1+=t;x2+=t;y1-=t;y2-=t;}W32(o,x1);W32(o+4,y1);W32(o+8,x2);W32(o+12,y2);return;}
@@ -147,7 +158,7 @@ OVERRIDE(c0800){uint32_t v=A0,p=A1,ang=A2;memcpy(G+0x10d794,G+v,16);int zw,zh;fi
   uint32_t o=R32(0x10b7ac);CPU sv=*c;c->r[13]=sp-64;call(c,R32(R32(o)+0x1c),{o,sp});*c=sv;}
 extern "C" void g_c0890(CPU*);float g_fxscale=0; // gl.cpp shrinks right after the renderer's own rotation
 OVERRIDE(c0890){g_fxscale=1/g_zoom;g_c0890(c);g_fxscale=0;
-  if(mission()){static bool art=false;if(!art){art=true;std::vector<uint8_t> b;if(ui_picture(6,0,0,480,480,512,512,b)){for(size_t i=0;i<b.size();i+=4){float g=(b[i]*.3f+b[i+1]*.59f+b[i+2]*.11f);static const float T[3]={17,27,36};for(int k=0;k<3;k++)b[i+k]=(uint8_t)std::min(255.f,T[k]*.62f+(b[i+k]*.4f+g*.6f)*.38f);b[i+3]=255;}gl_edge_art(0,b.data(),512,512);}if(ui_picture(136,0,128,11,160,16,256,b))gl_edge_art(1,b.data(),16,256);}
+  if(mission()){static bool art=false;if(!art){art=true;std::vector<uint8_t> b;skin_edge(0,b);gl_edge_art(0,b.data(),512,512);skin_edge(1,b);gl_edge_art(1,b.data(),64,16);}
     uint32_t v=mission()+160;if(lim[2]>lim[0]&&lim[3]>lim[1])gl_edge((float)(S32(v)-lim[0]),(float)(S32(v+4)-lim[1]),(float)(S32(v+8)-S32(v)),(float)(S32(v+12)-S32(v+4)),(float)(lim[2]-lim[0]),(float)(lim[3]-lim[1]));}
   gl_world_end();}
 // touch on the battlefield -> map position
@@ -194,12 +205,16 @@ void gl_crop(int x,int y,int w,int h);void gl_crop_end();
 static float unitHeight(){uint32_t ui=mission()+0x2f0c+36,head=R32(ui+0x2d70);bool counts=false,price=false;int k=0;for(uint32_t n=R32(head);n&&n!=head&&k<80;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e||R8(e+0x24)||!R32(e+0x28))continue;const char*s=gs(R32(e+0x28));if(!strcmp(s,"STATIC_SOLDIERS"))counts=true;else if(!strcmp(s,"SCRAP_COST_FIELD"))price=true;}
   return price?167.f:counts?129.f:143.f;}
 static const float TOP=9; // empty rows above the panel's own frame
+static const float HEAD=80;static bool headed(){return g_pc;}
 static Place place(int which){uint32_t p=mission()+(which==0?0x2f0c:which==1?0x5d30:0x108);Place r;r.nx=(float)S32(p+16);r.ny=(float)S32(p+20);r.w=S32(p+24)-r.nx;r.h=S32(p+28)-r.ny;r.s=g_panel;r.x=r.y=0;r.cut=0;
   if(which==2){r.s=landscape_&&g_lh>=560?1.25f:1.f;r.x=(g_lw-r.w*r.s)/2;r.y=(g_lh-r.h*r.s)/2;}                            // pause: middle
   else if(landscape_){if(which==0){r.x=g_lw-r.w*r.s+TOP*r.s;r.y=g_lh-r.h*r.s;}}                                              // held sideways: "x = g_lw" is the top edge, "y = 0" the left
   else if(which==0)r.x=g_lw-r.w*r.s;else r.y=g_lh-r.h*r.s;
   if(which==0)r.cut=unitHeight()*r.s;
+  if(which==2&&headed()){const float d=HEAD*r.s/2;if(landscape_)r.x-=d;else r.y+=d;}
   return r;}
+// PC: a plate on top of the pause menu with its name and a button to go on
+bool pause_spot(float*r,float&s){if(!headed()||!live()||!paused())return false;const Place p=place(2);s=p.s;const float h=HEAD*p.s,g=2*p.s;if(landscape_){r[0]=p.x+p.w*p.s-g;r[1]=p.y;r[2]=r[0]+h;r[3]=p.y+p.h*p.s;}else{r[0]=p.x;r[2]=p.x+p.w*p.s;r[1]=p.y-h+g;r[3]=p.y+g;}return true;}
 static bool listed(uint32_t p){uint32_t m=mission();for(uint32_t q=R32(m+0x124e0);q!=R32(m+0x124e4);q+=4)if(R32(q)==p)return true;return false;}
 // the yellow frame around what is chosen comes in one size, centred on the icon
 static void selection(){uint32_t st=R32(mission()+0x12a68);if(!st||R32(st)<0xf7000||R32(st)>0xfc000)return;uint32_t ui=R32(st+0x30),head=ui?R32(ui+0x2d70):0;int k=0;bool in=false;counters.clear();for(uint32_t n=head?R32(head):0;n&&n!=head&&k<90;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e)continue;if(Win*w=winof(R32(e+0x30)))in=buildMenu(w->name);else if(in)counters.insert(e);if(R32(n+0x8c)||R8(e+0x24)||!R32(e+0x28)||S32(e+12)-S32(e+4)<60||strcmp(gs(R32(e+0x28)),"Selection"))continue;Win*w=winof(R32(e+0x30));if(!w||!buildMenu(w->name))continue;
@@ -282,7 +297,7 @@ static void whole_group(CPU*c){static uint32_t t=0;if(!t)t=gmalloc(8);std::set<u
   for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u}))if(R32(u+780)==me&&g.count(rec(u))){call(c,0x4bf50,{t,u});uint32_t h=R32(t);if(std::find(chosen.begin(),chosen.end(),h)==chosen.end())chosen.push_back(h);}}
 void choose_none(){chosen.clear();}
 // the free spot in the options, beside the "Cursor" box, for the button to the hotkeys (PC). In the game's own picture
-bool options_spot(float*r){const Hot*b=nullptr,*e=nullptr,*k=nullptr;for(auto&h:hot)if(h.win=="OptionsMenu"){if(h.name=="BUTTON_VIBRO")b=&h;if(h.name=="BUTTON_ERASE")e=&h;if(h.name=="BUTTON_BACK")k=&h;}if(!g_pc||!b||!e||!k)return false;const bool side=fabsf(k->x0-e->x0)<fabsf(k->y0-e->y0);   // the two buttons at the bottom tell which way up the picture is
+bool options_spot(float*r){const Hot*b=nullptr,*e=nullptr,*k=nullptr;for(auto&h:hot)if(h.win=="MessageBox")return false;for(auto&h:hot)if(h.win=="OptionsMenu"){if(h.name=="BUTTON_VIBRO")b=&h;if(h.name=="BUTTON_ERASE")e=&h;if(h.name=="BUTTON_BACK")k=&h;}if(!g_pc||!b||!e||!k)return false;const bool side=fabsf(k->x0-e->x0)<fabsf(k->y0-e->y0);   // the two buttons at the bottom tell which way up the picture is
   const float L=92,H=34;if(side){const float m=(b->x0+b->x1)/2;r[0]=m-H/2;r[2]=m+H/2;r[3]=e->y1-10;r[1]=r[3]-L;}else{const float m=(b->y0+b->y1)/2;r[1]=m-H/2;r[3]=m+H/2;r[2]=e->x1-6;r[0]=r[2]-L;}return true;}
 static void mark(CPU*c,int X,int Y,bool red){static uint32_t at=0;if(!at)at=gmalloc(8);W32(at,(uint32_t)X);W32(at+4,(uint32_t)Y);if(R32(0xf74f0))call(c,0x76298,{R32(0xf74f0),red?1u:0u,at});}
 bool send_chosen(CPU*c,float wx,float wy){std::vector<uint32_t> v;for(uint32_t h:chosen)if(unit_of(c,h))v.push_back(h);chosen=v;float cx,cy,W,H,z;if(v.empty()||!field_view(cx,cy,W,H,z))return false;int X=(int)lrintf(cx+(wx-W/2)*z),Y=(int)lrintf(cy+(wy-H/2)*z);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return true;
@@ -329,6 +344,20 @@ bool attack_send(CPU*c,float wx,float wy){std::vector<uint32_t> v=fighters(c);co
 void choose_all(CPU*c){if(!live()||paused()||talking(c)||!units_can_command()||!cmd_world())return;const uint32_t me=call(c,0x41c54,{}),w=cmd_world();static uint32_t t=0;if(!t)t=gmalloc(8);std::vector<uint32_t> v;
   for(uint32_t u=call(c,0x52e7c,{w+700});u&&v.size()<300;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);if(!j||j==0xf7f3c)continue;call(c,0x4bf50,{t,u});v.push_back(R32(t));}
   if(!v.empty())chosen=v;}
+// ---- control groups (PC): Ctrl and a digit remembers who is chosen, the digit alone chooses them again, twice quickly also looks at them
+static std::vector<uint32_t> groups[10];static void let_go();
+void groups_clear(){for(auto&g:groups)g.clear();}
+static std::vector<uint32_t> fighters(CPU*);
+static bool group_ready(CPU*c){return g_pc&&live()&&!paused()&&!talking(c)&&!R8(mission()+0x1292c)&&cmd_world();}
+static void group_prune(CPU*c){if(!cmd_world())return;const uint32_t me=call(c,0x41c54,{});for(auto&g:groups)for(size_t i=0;i<g.size();){const uint32_t u=unit_of(c,g[i]);if(u&&R32(u+780)==me)i++;else g.erase(g.begin()+(long)i);}}
+void group_set(CPU*c,int k){if(!group_ready(c)||k<0||k>9)return;auto v=fighters(c);if(!v.empty())groups[k]=v;}
+void group_pick(CPU*c,int k){if(!group_ready(c)||k<0||k>9||!units_can_command())return;group_prune(c);if(groups[k].empty())return;static int last=-1;static uint64_t at=0;const bool again=last==k&&now_ns()-at<450000000ull;last=k;at=now_ns();
+  let_go();chosen=groups[k];whole_group(c);armed=0;
+  if(again){long x=0,y=0;int n=0;for(uint32_t h:chosen)if(uint32_t u=unit_of(c,h)){x+=(int)R32(u+0x58);y+=(int)R32(u+0x5c);n++;}if(!n)return;x/=n;y/=n;long bx=x,by=y,bd=1l<<60;for(uint32_t h:chosen)if(uint32_t u=unit_of(c,h)){const long X=(int)R32(u+0x58),Y=(int)R32(u+0x5c),d=(X-x)*(X-x)+(Y-y)*(Y-y);if(d<bd){bd=d;bx=X;by=Y;}}   /* the robot in the middle, should they stand far apart */
+    call(c,0x58380,{mission()+52,(uint32_t)bx,(uint32_t)by});g_camx=g_camy=0;}}
+// what the signs in the corner show: digit, the kind most of them are (0-3 robots, 10 + hero), how many, chosen now
+void group_views(CPU*c,std::vector<std::array<int,4>>&out){out.clear();if(!group_ready(c))return;bool any=false;for(auto&g:groups)any|=!g.empty();if(!any)return;group_prune(c);std::vector<uint32_t> now=chosen;std::sort(now.begin(),now.end());
+  for(int i=1;i<=10;i++){const auto&g=groups[i%10];if(g.empty())continue;std::map<int,int> n;for(uint32_t h:g){const uint32_t u=unit_of(c,h);const int k=unit_kind(c,u);n[k>=1&&k<=6?10+k:(int)(call(c,0x4fe34,{u+0x2bc})&3)]++;}int best=0,most=0;for(auto&e:n)if(e.second>=most){most=e.second;best=e.first;}auto s=g;std::sort(s.begin(),s.end());out.push_back({i%10,best,(int)g.size(),s==now});}}
 // a plain click on one of your own fighting robots chooses it alone. true: one was there
 bool choose_at(CPU*c,float wx,float wy){float cx,cy,W,H,z;if(!field_view(cx,cy,W,H,z)||!cmd_world())return false;float X=cx+(wx-W/2)*z,Y=cy+(wy-H/2)*z;uint32_t me=call(c,0x41c54,{}),w=cmd_world(),best=0;float bd=1e9f;
   for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);if(j==0xf7f3c||!j||unit_kind(c,u))continue;float dx=(int)R32(u+0x58)-X,dy=(int)R32(u+0x5c)-12-Y,d=dx*dx+dy*dy;if(d<bd&&d<22*22){bd=d;best=u;}}
@@ -350,7 +379,8 @@ void hero_signs(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(!
   for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;const int k=hero_sign(c,u);if(!k)continue;out.push_back((float)k);out.push_back(W/2+((int)R32(u+0x58)-cx)/z);out.push_back(H/2+((int)R32(u+0x5c)-cy)/z);}if(!out.empty())out.push_back(z);}
 // The X at the right edge belongs to the game, which shows it while it has something chosen itself. Show it for our choice too
 static uint32_t clearEl(){uint32_t st=R32(mission()+0x12a68),ui=st?R32(st+0x30):0;if(!ui)return 0;uint32_t head=R32(ui+0x2d70);int k=0;if(head)for(uint32_t n=R32(head);n&&n!=head&&k<80;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e||!R32(e+0x28)||strcmp(gs(R32(e+0x28)),"Clear"))continue;Win*w=winof(R32(e+0x30));if(w&&w->name=="MissionMap")return e;}return 0;}
-void chosen_x(CPU*c){static uint32_t ours=0,state=0;if(!live()){ours=0;return;}for(size_t i=0;i<chosen.size();)if(unit_of(c,chosen[i]))i++;else chosen.erase(chosen.begin()+(long)i);
+void chosen_x(CPU*c){static uint32_t ours=0,state=0;if(!live()){ours=0;return;}{static bool had=false;const bool h=hero_chosen();if(h&&!had)chosen.clear();had=h;}   /* a hero's picture was clicked: from now on it is only about him */
+  for(size_t i=0;i<chosen.size();)if(unit_of(c,chosen[i]))i++;else chosen.erase(chosen.begin()+(long)i);
   uint32_t st=R32(mission()+0x12a68);if(ours&&state!=(st?R32(st):0))ours=0;if(chosen.empty()&&!ours)return;uint32_t e=clearEl();if(!e){ours=0;return;}
   if(!chosen.empty()){if(R8(e+0x24)){W8(e+0x24,0);ours=e;state=R32(st);}}else{if(ours==e)W8(e+0x24,1);ours=0;}}
 // ---- keys that press buttons. They do it like a finger: down, a moment later up, so everything sounds and moves as usual
@@ -358,6 +388,7 @@ void touch_event(CPU*c,int phase,float x,float y);
 struct Press{std::string name;int stage;uint64_t at;float x,y;};static std::vector<Press> presses;static std::string pendingBuild;static bool tapEl(CPU*,uint32_t);   // the Build button wasn't there yet: press it on the next frame
 static const Hot*button(const std::string&win,const char*name){for(size_t i=hot.size();i--;)if(hot[i].win==win&&hot[i].name==name)return &hot[i];return nullptr;}
 static void press(const char*name){if(presses.size()<12)presses.push_back({name,0,now_ns(),0,0});}
+static void let_go(){if(chosen.empty()&&button("MissionMap","Clear")&&presses.empty())press("Clear");}   // of what the game itself has open: a building's menu, a hero
 static const Hot*button(const std::string&name){for(size_t i=hot.size();i--;)if(hot[i].mission&&hot[i].name==name)return &hot[i];return nullptr;}
 bool on_clear(float bx,float by){const Hot*h=button("MissionMap","Clear");return h&&bx>=h->x0&&bx<h->x1&&by>=h->y0&&by<h->y1;}
 static uint32_t ownHQ(CPU*c);
