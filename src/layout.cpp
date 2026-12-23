@@ -3,6 +3,8 @@
 // g_lw x g_lh is the game-unit size of the real screen held upright (never smaller than 320x480).
 #include "rt.h"
 #include "skin.h"
+#include <thread>
+#include <atomic>
 #include "keys.h"
 #include "lobby.h"
 #include "cursor.h"
@@ -158,7 +160,9 @@ OVERRIDE(c0800){uint32_t v=A0,p=A1,ang=A2;memcpy(G+0x10d794,G+v,16);int zw,zh;fi
   uint32_t o=R32(0x10b7ac);CPU sv=*c;c->r[13]=sp-64;call(c,R32(R32(o)+0x1c),{o,sp});*c=sv;}
 extern "C" void g_c0890(CPU*);float g_fxscale=0; // gl.cpp shrinks right after the renderer's own rotation
 OVERRIDE(c0890){g_fxscale=1/g_zoom;g_c0890(c);g_fxscale=0;
-  if(mission()){static bool art=false;if(!art){art=true;std::vector<uint8_t> b;skin_edge(0,b);gl_edge_art(0,b.data(),512,512);skin_edge(1,b);gl_edge_art(1,b.data(),64,16);}
+  if(mission()){static int art=0;static std::vector<uint8_t> metal;static std::atomic<bool> ready{false};   // the metal takes a moment to draw: on the side, so that the battle does not wait for it
+    if(!art){art=1;std::vector<uint8_t> b;skin_edge(1,b);gl_edge_art(1,b.data(),64,16);std::vector<uint8_t> s6;if(ui_picture(6,0,0,480,480,480,480,s6))std::thread([s6]{skin_edge(0,metal,s6.data(),480);ready=true;}).detach();}
+    if(art==1&&ready){art=2;gl_edge_art(0,metal.data(),2048,2048);std::vector<uint8_t>().swap(metal);}
     uint32_t v=mission()+160;if(lim[2]>lim[0]&&lim[3]>lim[1])gl_edge((float)(S32(v)-lim[0]),(float)(S32(v+4)-lim[1]),(float)(S32(v+8)-S32(v)),(float)(S32(v+12)-S32(v+4)),(float)(lim[2]-lim[0]),(float)(lim[3]-lim[1]));}
   gl_world_end();}
 // touch on the battlefield -> map position

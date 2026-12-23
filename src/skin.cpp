@@ -61,7 +61,7 @@ struct Sheet{int n;const char*what;};static const Sheet SHEETS[]={
   {141,"B 8 12 147 36;L 8 73 147 36;B 10 134 144 35;L 9 195 145 35;D 8 255 147 37"},{142,"B 9 12 145 36;L 9 73 145 36;B 11 134 142 36;L 11 195 142 36;D 9 255 145 37"},{149,"B 9 12 145 36;L 9 73 145 36;B 11 134 142 36;L 11 195 142 36;D 9 255 145 37"},
   {39,"c 2 2 28 28;W 5 5 22 22;c 2 34 28 28;W 5 37 22 22;T 2 34 28 28"},{36,"W 1 0 178 8"},{102,"W 2 2 183 20"},{103,"W 2 2 256 20"},{106,"W 3 1 4 199"},{107,"W 3 2 4 119"},{37,"H 4 1 31 32"},
   {48,"F 0 0 162 164"},{50,"s 0 0 160 160;s 160 0 160 166"},{7,"H 6 2 43 43"},{4,"C 0 0 64 64;P 22 21 50 41;x 27 25 32 32;C 64 0 64 64;Q 86 21 50 41;y 91 25 32 32;C 0 64 64 64;P 19 81 50 45;x 24 85 38 38;C 64 64 64 64;P 83 81 50 45;x 88 85 38 38"},
-  {45,"=C 0 0 92 30;P -6 -6 95 34;W 18 7 63 16;X 5 8 13 15;C 94 0 92 30;P 90 -6 95 34;W 114 7 63 16;X 101 8 13 15"},{46,"=C 0 0 122 31;P -6 -6 125 34;W 17 7 39 16;W 69 7 41 16;X 6 10 10 11;X 58 10 10 11;C 0 32 122 31;P -6 26 125 34;W 17 39 39 16;W 69 39 41 16;X 6 42 10 11;X 58 42 10 11"},{51,"=W 0 1 45 17;X 1 1 12 18;W 48 1 46 18;X 49 1 12 18;W 95 1 53 20;X 97 2 17 16"},{52,"=W 1 2 48 32;X 1 2 15 32"},{53,"=W 0 2 95 34;X 3 4 28 30;w 0 37 93 49"},{54,"W 0 2 95 21;w 0 24 93 61"},{56,"=W 0 96 47 20"},{9,"k 1 1 295 47"},
+  {45,"=C 0 0 92 30;P -6 -6 95 34;W 18 7 63 16;X 5 8 13 15;C 94 0 92 30;P 90 -6 95 34;W 114 7 63 16;X 101 8 13 15"},{46,"=C 0 0 122 31;P -6 -6 125 34;W 17 7 39 16;W 69 7 41 16;X 6 10 10 11;X 58 10 10 11;C 0 32 122 31;P -6 26 125 34;W 17 39 39 16;W 69 39 41 16;X 6 42 10 11;X 58 42 10 11"},{51,"=W 0 1 45 17;X 1 1 12 15;W 48 1 46 18;X 49 1 12 15;W 95 1 53 20;X 97 2 17 15"},{52,"=W 1 2 48 32;X 1 2 15 32"},{53,"=W 0 2 95 34;X 3 4 28 30;w 0 37 93 49"},{54,"W 0 2 95 21;w 0 24 93 61"},{56,"=W 0 97.5 47 18"},{9,"k 1 1 295 47"},
   {31,"G"},{32,"G"},{33,"G"},{34,"G"},{35,"G"},{22,"S"},{23,"S"},{26,"S"},{27,"S"},{28,"S"},{29,"S"},{63,"S"},{6,"Z"}};
 static const char*what(int n){for(auto&s:SHEETS)if(s.n==n)return s.what;return nullptr;}
 bool skin_has(int n){return what(n)!=nullptr;}
@@ -88,8 +88,20 @@ static std::map<uint64_t,int> known;
 static uint64_t mark(const uint8_t*p,size_t n){uint64_t h=1469598103934665603ull^n;for(size_t i=0;i+8<=n;i+=8){uint64_t v;memcpy(&v,p+i,8);h=(h^v)*1099511628211ull;h^=h>>29;}return h;}
 void skin_seen(int n,const uint8_t*p,size_t size){if(skin_has(n)||n<2)known[mark(p,size)]=n;}
 int skin_which(const uint8_t*p,size_t size){if(known.empty())return -1;auto i=known.find(mark(p,size));return i==known.end()?-1:i->second;}
-// around the battlefield: a steel rail with a fine blue line beside it, its shadow on the ground, and dark blue sheet metal further out
-void skin_edge(int which,std::vector<uint8_t>&o){if(!which){o.assign(512*512*4,255);for(int y=0;y<512;y++)for(int x=0;x<512;x++){const int d=(x+y)&63;const float l=d<2?1.f:d<4?-.5f:0;const float big=.5f+.5f*cosf((x-y)*6.28319f/512);C3 c=mix({17,29,42},{24,41,59},big);c=l>0?mix(c,{52,80,106},.55f):l<0?mix(c,BLACK,.25f):c;for(int k=0;k<3;k++)o[4*(size_t)(y*512+x)+(size_t)k]=(uint8_t)c[(size_t)k];}return;}
+// around the battlefield: a steel rail with a fine blue line beside it, its shadow on the ground, and further out the game's metal with its gears
+// The metal with the gears comes from the game's own menu background, 480 dots wide. Here it is drawn at four times that: enlarged with a smooth
+// curve instead of straight lines, its edges drawn tighter again, and with a fine grain of its own where the small picture has nothing to show
+static float cubic(float x){x=fabsf(x);return x<1?1.5f*x*x*x-2.5f*x*x+1:x<2?-.5f*x*x*x+2.5f*x*x-4*x+2:0;}
+static void metal(const uint8_t*src,int w,int n,std::vector<uint8_t>&o){const int N=2048;const float k=(float)n/N;std::vector<float> a((size_t)n*N*3),b((size_t)N*N*3),t;struct Tap{int i[4];float w[4];};std::vector<Tap> T(N);
+  for(int x=0;x<N;x++){const float u=(x+.5f)*k-.5f;const int i=(int)floorf(u);for(int e=0;e<4;e++){T[(size_t)x].i[e]=std::min(n-1,std::max(0,i-1+e));T[(size_t)x].w[e]=cubic(u-(float)(i-1+e));}}
+  for(int y=0;y<n;y++)for(int x=0;x<N;x++){const Tap&q=T[(size_t)x];for(int c=0;c<3;c++){float v=0;for(int e=0;e<4;e++)v+=q.w[e]*src[4*((size_t)y*w+q.i[e])+c];a[3*((size_t)y*N+x)+c]=v;}}
+  for(int y=0;y<N;y++){const Tap&q=T[(size_t)y];for(int x=0;x<3*N;x++){float v=0;for(int e=0;e<4;e++)v+=q.w[e]*a[3*(size_t)q.i[e]*N+x];b[3*(size_t)y*N+x]=v;}}
+  // sharper edges: away from the average of the neighbourhood, but never beyond what is there
+  t=b;const int r=5;auto at=[&](int x,int y)->const float*{return &t[3*((size_t)std::min(N-1,std::max(0,y))*N+std::min(N-1,std::max(0,x)))];};
+  o.assign((size_t)N*N*4,255);auto rnd=[](uint32_t x,uint32_t y){uint32_t h=x*374761393u+y*668265263u;h=(h^h>>13)*1274126177u;return ((h^h>>16)&255)/255.f-.5f;};
+  for(int y=0;y<N;y++)for(int x=0;x<N;x++){const float*m=at(x,y),*q[8]={at(x-r,y),at(x+r,y),at(x,y-r),at(x,y+r),at(x-3,y-3),at(x+3,y-3),at(x-3,y+3),at(x+3,y+3)};float v[3];for(int c=0;c<3;c++){float s=0,lo=m[c],hi=m[c];for(auto*e:q){s+=e[c];lo=std::min(lo,e[c]);hi=std::max(hi,e[c]);}v[c]=std::min(hi,std::max(lo,m[c]+1.5f*(m[c]-s/8)));}
+    const float g=v[0]*.3f+v[1]*.59f+v[2]*.11f,grain=1+.16f*rnd((uint32_t)x,(uint32_t)y)+.13f*rnd((uint32_t)x/2,(uint32_t)y/2+7000)+.10f*rnd((uint32_t)(x+y)/9,(uint32_t)(x-y+N)/2+9000);static const float D[3]={17,27,36};uint8_t*d=&o[4*((size_t)y*N+x)];for(int c=0;c<3;c++)d[c]=(uint8_t)std::min(255.f,std::max(0.f,D[c]*.62f+(v[c]*.4f+g*.6f)*.38f*grain));}}
+void skin_edge(int which,std::vector<uint8_t>&o,const uint8_t*src,int w){if(!which){metal(src,w,480,o);return;}
   o.assign(64*16*4,0);for(int x=0;x<64;x++){const float u=(x+.5f)/64*19;/* units from the outer end; the field begins at 13 */uint8_t q[4]={0,0,0,0};
     if(u<13){lay(q,{19,33,47},cl(u/4));if(u>4&&u<5)lay(q,GLOW,.75f);if(u>7){const C3 c=u<7.8f?INK:u<8.7f?SHINE:u<11.2f?mix({140,170,196},{98,128,154},(u-8.7f)/2.5f):u<12.2f?SHADE:INK;lay(q,c,1);}}else{const float t=1-(u-13)/6;lay(q,BLACK,.5f*t*t);}
     for(int y=0;y<16;y++)memcpy(&o[4*(size_t)(y*64+x)],q,4);}}
