@@ -55,7 +55,7 @@ static float fakeX=-1,fakeY=-1;static void mousepos(float&x,float&y){
 // where an event happened. Only if SDL's idea of the window is wrong: where the mouse is now
 static void evpos(int ex,int ey,float&x,float&y){x=(float)ex;y=(float)ey;if(!PC)return;int w,h,a,b;winsize(&w,&h);SDL_GetWindowSize(W,&a,&b);if(a!=w||b!=h)mousepos(x,y);}
 // the story videos were made for the iPhone's 3:2 screen and their speech bubbles sit on it: while one plays, that is the game's screen
-static void screen32(int&w,int&h){if(movie_story()){int k=std::max(1,std::min(w/3,h/2));w=3*k;h=2*k;}}
+static void screen32(int&w,int&h){if(PC&&h>w)h=std::max(1,w*2/3);   /* a computer never shows the upright layout: a tall window gets bars */if(movie_story()){int k=std::max(1,std::min(w/3,h/2));w=3*k;h=2*k;}}
 static void measure(){int w,h;SDL_GL_GetDrawableSize(W,&w,&h);screen32(w,h);float a=(float)(w<h?w:h),b=(float)(w<h?h:w);g_scale=a/320;if(b/g_scale<480)g_scale=b/480;if(g_scale<=0)g_scale=2;if(b/g_scale>900)b=900*g_scale; /* beyond ~2.8:1 keep side borders */
     g_lw=((int)lrintf(a/g_scale)+1)&~1;g_lh=((int)lrintf(b/g_scale)+1)&~1;g_scale=std::min(4.f,ceilf(g_scale-0.01f)); /* whole-number scale avoids seams; the finished picture is then fitted to the screen */
     logf_("screen %dx%d -> game %dx%d x%.3f",w,h,g_lw,g_lh,g_scale);}
@@ -115,7 +115,7 @@ int plat_smooth(uint64_t nextFrame){static uint64_t rest=0;static float avg=0;st
   if(getenv("ROBO_EXTRA")){static bool odd=false;odd=!odd;if(odd&&field){if(getenv("HOTLOG"))logf_("EXTRA");return 1;}return 0;}
 #endif
   // a computer too slow for this keeps to the game's own frames: the battle itself must not slow down
-  const bool counts=extra&&shown!=was;if(counts){float q=(shown-was)/1e9f*hz();avg+=(std::min(q,6.f)-avg)*.05f;if(g_verbose){static int n=0;if(++n%100==0)logf_("extra pictures: %.2f screen periods each",avg);}if(avg>std::max(1.6f,.0125f*hz())){if(g_verbose)logf_("too slow for extra pictures: %.2f",avg);rest=now_ns()+20000000000ull;avg=0;extra=false;}}if(now_ns()<rest){smooth=false;if(dropped){dropped=false;return 1;}return false;}uint64_t p=(uint64_t)(1e9/hz()),n=now_ns();
+  const bool counts=extra&&shown!=was;if(counts){float q=(shown-was)/1e9f*hz();avg+=(std::min(q,6.f)-avg)*.05f;if(g_verbose){static int n=0;if(++n%100==0)logf_("extra pictures: %.2f screen periods each",avg);}if(avg>std::max(1.6f,.0125f*hz())&&!getenv("ROBO_HZ")){if(g_verbose)logf_("too slow for extra pictures: %.2f",avg);rest=now_ns()+20000000000ull;avg=0;extra=false;}}if(now_ns()<rest){smooth=false;if(dropped){dropped=false;return 1;}return false;}uint64_t p=(uint64_t)(1e9/hz()),n=now_ns();
   static bool own=false;static float quick=1;if(counts&&!own){quick+=(std::min((shown-was)/(float)p,2.f)-quick)*.03f;if(quick<.6f){own=true;if(g_verbose)logf_("no vertical sync");}} // no vertical sync: keep the pace ourselves
   // The game shows first and draws afterwards: its own picture is always the one from before, with the camera where it was then. Shown
   // between ours it would be a step back. So it is left out (see plat_present), and one of ours comes in its place at once
@@ -221,7 +221,7 @@ bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&
         float gx,gy,x0,y0;toGame(x,y,gx,gy);if(!PC&&downField&&hypotf(x-downX,y-downY)<10*units(x0,y0)&&(attack_armed(c)?attack_send(c,gx,gy):send_chosen(c,gx,gy)))tp(c,4,x,y);else tp(c,3,x,y);}
       if(e.button.button==1&&boxDown){boxDown=false;evpos(e.button.x,e.button.y,boxB[0],boxB[1]);if(boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}else if(down){down=false;float gx,gy;toGame(boxA[0],boxA[1],gx,gy);const bool aiming=hero_aiming(),one=!aiming&&choose_at(c,gx,gy);if(!one)choose_none();if(one)tp(c,4,boxA[0],boxA[1]);else if(hero_chosen()&&!aiming){tp(c,4,boxA[0],boxA[1]);int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,boxA[0],boxA[1],bx,by);click_away(c,bx,by);}else tp(c,3,boxA[0],boxA[1]);}boxing=false;}break;
     case SDL_KEYDOWN:if(PC&&!e.key.repeat&&(e.key.keysym.sym==SDLK_F11||(e.key.keysym.sym==SDLK_RETURN&&(e.key.keysym.mod&KMOD_ALT)))){full_screen();}if(PC&&!e.key.repeat&&e.key.keysym.sym==SDLK_F3)rateOn=!rateOn;if(PC&&!e.key.repeat&&e.key.keysym.sym==SDLK_F9){lockMouse=!lockMouse;ui_toast(lockMouse?"Mouse stays in the window (F9)":"Mouse can leave the window (F9)");}if(PC&&!e.key.repeat){int k=e.key.keysym.sym;const int sc=e.key.keysym.scancode;if((k<SDLK_0||k>SDLK_9)&&sc>=SDL_SCANCODE_1&&sc<=SDL_SCANCODE_0&&k!=hk(HK_ALL))k=sc==SDL_SCANCODE_0?SDLK_0:SDLK_1+sc-SDL_SCANCODE_1;   /* the digit row, also where it types something else */
-      const int m=e.key.keysym.mod;if(!(m&(KMOD_CTRL|KMOD_ALT|KMOD_GUI)))key(c,k,true);else if((m&KMOD_CTRL)&&!(m&(KMOD_ALT|KMOD_GUI))&&k>=SDLK_0&&k<=SDLK_9&&!ui_active()&&cam_ready(c))group_set(c,k-SDLK_0);}if(e.key.keysym.sym==SDLK_F10&&!e.key.repeat){int w,h;SDL_GetWindowSize(W,&w,&h);SDL_SetWindowSize(W,h,w);}break;
+      const int m=e.key.keysym.mod;if(!(m&(KMOD_CTRL|KMOD_ALT|KMOD_GUI)))key(c,k,true);else if((m&KMOD_CTRL)&&!(m&(KMOD_ALT|KMOD_GUI))&&k>=SDLK_0&&k<=SDLK_9&&!ui_active()&&cam_ready(c))group_set(c,k-SDLK_0);}break;
 #if defined(__ANDROID__)||defined(IOS)
     case SDL_APP_WILLENTERBACKGROUND:g_active=false;fingers_lost();break;case SDL_APP_DIDENTERFOREGROUND:g_active=true;break;
 #endif
@@ -232,10 +232,10 @@ bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&
   while(!g_active&&!quit){while(SDL_PollEvent(&e)){if(e.type==SDL_APP_DIDENTERFOREGROUND)g_active=true;if(e.type==SDL_QUIT)quit=true;}SDL_Delay(50);}
 #endif
   // tell the game which way up we are; it picks its own portrait or landscape screens
-  {int w,h;winsize(&w,&h);screen32(w,h);int d=h>w?1:PC?3:4; /* the other landscape puts the panels on the left: units on top, map below */static int pw=0,ph=0,again=0;
+  {int w,h;winsize(&w,&h);screen32(w,h);int d=PC?3:h>w?1:4; /* the other landscape puts the panels on the left: units on top, map below */static int pw=0,ph=0,again=0;
    if(w>0&&h>0&&(w!=pw||h!=ph)){if(pw&&!(w==ph&&h==pw)){int ow=g_lw,oh=g_lh;float os=g_scale;measure();if(ow!=g_lw||oh!=g_lh||os!=g_scale){gl_drawable(g_lw,g_lh);gl_projection();app_resized(ow,oh);again=4;}}pw=w;ph=h;}
-   if(again&&--again==2)app_orient(c,d==1?(PC?3:4):1);          // turning it away and back makes the game lay its screens out afresh
-   if(w>0&&h>0&&(d!=dev||again==1)){dev=d;again=0;app_orient(c,d);}ori=app_orientation(c)&3;}
+   if(again&&--again==2)app_orient(c,PC?4:d==1?4:1);          // turning it away and back makes the game lay its screens out afresh (PC: to the other landscape)
+   if(w>0&&h>0&&(d!=dev||again==1)){dev=d;again=0;app_orient(c,d);}{static int wrong=0;if(PC&&!again&&w>0&&(app_orientation(c)&3)!=1){if(++wrong>30){wrong=0;app_orient(c,3);}}else wrong=0;}ori=app_orientation(c)&3;}
   if(PC){pointer(c);keys_poll(c);}
   if(!live.empty()){static long pos=0;if(FILE*f=fopen(live.c_str(),"r")){fseek(f,pos,SEEK_SET);char l[256];while(fgets(l,256,f)&&strchr(l,'\n')){pos=ftell(f);addcmd(l,now_ns()/1e9-t0);}fclose(f);}}
   double t=now_ns()/1e9-t0;while(!script.empty()&&script[0].t<=t){Cmd k=script[0];script.erase(script.begin());if(k.op=="down")touch_event(c,0,k.x,k.y);else if(k.op=="move")touch_event(c,1,k.x,k.y);else if(k.op=="up")touch_event(c,3,k.x,k.y);else if(k.op=="wdown")tp(c,0,k.x,k.y);else if(k.op=="wmove")tp(c,1,k.x,k.y);else if(k.op=="wup")tp(c,3,k.x,k.y);else if(k.op=="key"||k.op=="unkey"){SDL_Event q;memset(&q,0,sizeof q);static bool ctrl=false;if(k.a=="ctrl")ctrl=k.op=="key";q.key.keysym.mod=ctrl?KMOD_LCTRL:0;q.type=k.op=="key"?SDL_KEYDOWN:SDL_KEYUP;q.key.keysym.sym=k.a=="esc"?SDLK_ESCAPE:k.a=="ctrl"?SDLK_LCTRL:k.a=="f1"?SDLK_F1:k.a=="f2"?SDLK_F2:k.a=="f3"?SDLK_F3:k.a[0];SDL_PushEvent(&q);}
@@ -247,7 +247,7 @@ bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&
     else if(k.op=="mid"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONDOWN;q.button.button=2;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEMOTION;q.motion.xrel=(int)k.x;q.motion.yrel=(int)k.y;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONUP;q.button.button=2;SDL_PushEvent(&q);}
     else if(k.op=="size")SDL_SetWindowSize(W,(int)k.x,(int)k.y);else if(k.op=="raw"){gl_raw(k.a.c_str());logf_("raw %s orient %d",k.a.c_str(),app_orientation(c));}else if(k.op=="shot")shot=k.a;else if(k.op=="quit")quit=true;}
   return !quit;}
-void plat_present(){if(smooth&&!g_extra&&shot.empty()){dropped=true;return;}present(true);}
+void plat_present(){if(smooth&&!g_extra&&shot.empty()){dropped=true;hover_frame();/* the list of what is on the screen is made by the game's own pictures, shown or not */return;}present(true);}
 // the box being dragged, and corners around every chosen robot
 // what a hero did for a robot, above its head: a heart or a lightning bolt, a dot of it as large as a dot of the battlefield
 std::vector<uint8_t> sign_picture(int,int,int&,int&);

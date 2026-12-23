@@ -12,7 +12,7 @@ ignored by git and are never put in the builds; each player supplies their own c
 3. Download `Robocalypse-Windows` and `Robocalypse-Android`.
 
 ## Play on Windows
-Put `Robocalypse.ipa` and `music.pak` next to `Robocalypse.exe`. F11 (or Alt+Enter) = full screen, F10 = switch between landscape and portrait.
+Put `Robocalypse.ipa` and `music.pak` next to `Robocalypse.exe`. F11 (or Alt+Enter) = full screen.
 
 PC controls in a mission:
 
