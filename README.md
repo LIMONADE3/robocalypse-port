@@ -24,14 +24,14 @@ PC controls in a mission:
 | ~ | select all fighting robots and heroes |
 | drag a box with the left mouse button | choose your fighting robots and heroes inside it (builders are left out); they get a green ring on the ground. The X at the right edge or Escape lets them go |
 | click one of your robots or heroes | choose just that one, also in front of a building; its card with its health shows at the top right. The left button never sends anybody anywhere |
-| right click | send the chosen robots there. They walk without fighting and shoot again once they have arrived. On an enemy robot or building: attack it. With only a hero chosen, move the hero. On a robot in a building's queue: cancel it. While an ability waits for its target: call it off |
+| right click | send the chosen robots there. They walk without fighting and shoot again once they have arrived. On an enemy robot or building: attack it. With only a hero chosen, move the hero. With a building open: cancel the robot it is making (the one you click on, otherwise the chosen or last kind); with nothing in the queue, close the building. While an ability waits for its target: call it off |
 | (sent robots) | they stay where they were sent until you put down an Action or Defend flag, then they go back to their squad. Medics hold their place too and heal the wounded around it; sent at an enemy, they stay a little behind the others. |
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
 | F9 | let the mouse leave the window / keep it inside |
 | F11 (or Alt+Enter) | full screen. It stays an ordinary window, so that Discord and the like can share it |
 | F3 | show how many pictures a second the game makes |
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
-| Z, X, C | nothing chosen: Action (attack) flag, Defend flag, then click where; clear flags |
+| Z, X, C | nothing chosen: Action (attack) flag, Defend flag, then click where; clear flags. A new flag close to an old one takes its place, and flags stay until you clear them or place more than four |
 | Z, X, C, V, B, N | a building chosen: order the first, second ... unit or hero at once (each button shows its letter). An empty pad: show that building, press again to build it. A hero chosen: use its abilities. A group with heroes in it: the abilities of all of them, hero after hero; anvil and fake flag then wait for a click on the ground |
 | F1, F2 | choose your first / second hero, in the order they were made |
 | Ctrl + 1 ... 9, 0 | make a control group of the robots and heroes that are chosen now. Its sign appears at the top left: the number, the head of the kind it has most of, and how many are in it |
@@ -41,7 +41,7 @@ PC controls in a mission:
 
 The unit panel (top right) and the map (bottom left) lie on top of the battlefield, and the camera can go a little past the map edges; `panels=` in `robocalypse.ini` sets their size.
 The game draws its own pointer, which shows what a click would do: a hand on buttons and your own things, a wrench on your empty pads, an eye on things you can only look at,
-a red crosshair on enemies when a hero or a group is chosen or while you place an Action flag, the arrow or shield while you place Action or Defend, four arrows on the map. It moves at the full rate of the screen. The mouse stays inside the window while the game is in front (Alt+Tab frees it).
+a red crosshair on enemies when a hero or a group is chosen or while you place an Action flag, while you place Action or Defend the sign that a click would put down there (wrench on a building, pickaxe on scrap, crosshair on an enemy ...) inside four brackets in your colour, a crossed-out shield where Defend is not possible because the land isn't yours, four arrows on the map. It moves at the full rate of the screen. The mouse stays inside the window while the game is in front (Alt+Tab frees it).
 Options -> Hotkeys changes any of these keys; they are kept in `hotkeys.txt` in the save folder.
 
 The "Cursor" box in Options (it says "Vibration" on phones) switches back to the normal Windows pointer; `cursor=windows` in `robocalypse.ini` does too, and `lockmouse=0` lets the mouse leave the window.

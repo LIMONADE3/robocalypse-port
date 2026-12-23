@@ -23,6 +23,9 @@ static const Img&art(const std::string&file){static std::map<std::string,Img> al
 static const Img&ui(int n){return art(DB+"ui/pvr/"+std::to_string(n)+".pvr");}
 bool ui_picture(int n,int x,int y,int w,int h,int ow,int oh,std::vector<uint8_t>&out){const Img&m=ui(n);if(m.w<x+w||m.h<y+h||ow<1||oh<1)return false;out.assign((size_t)ow*oh*4,0);
   for(int Y=0;Y<oh;Y++)for(int X=0;X<ow;X++){float c[4]={0,0,0,0};int n2=0;int a0=x+X*w/ow,a1=std::max(a0+1,x+(X+1)*w/ow),b0=y+Y*h/oh,b1=std::max(b0+1,y+(Y+1)*h/oh);for(int b=b0;b<b1;b++)for(int a=a0;a<a1;a++){const uint8_t*p=&m.p[4*((size_t)b*m.w+a)];for(int k=0;k<3;k++)c[k]+=p[k]*p[3]/255.f;c[3]+=p[3];n2++;}uint8_t*o=&out[4*((size_t)Y*ow+X)];if(c[3]>0)for(int k=0;k<3;k++)o[k]=(uint8_t)std::min(255.f,c[k]*255/c[3]);o[3]=(uint8_t)(c[3]/n2);}return true;}
+// the game's sign for an order (1..8, see cursor.h), its first picture; ax,ay: the point of it that is on the spot
+bool flag_picture(int kind,std::vector<uint8_t>&out,int&w,int&h,int&ax,int&ay){static const char*const F[]={"","Defense","Swarm","Move","Explore","Attack","Mine","Heal","Repair"};if(kind<1||kind>8)return false;std::vector<uint8_t> b;if(!vfs_read(APPDIR+std::string("/data/graphics/Flag_")+F[kind],b)||b.size()<56)return false;
+  auto v=[&](size_t o){return b[o]|b[o+1]<<8;};const Img&m=art(DB+"wiianimsetstex/pvr/"+(v(0)==8?"6":"9")+".pvr");const int x=v(40),y=v(42);w=v(44)-x;h=v(46)-y;ax=v(48);ay=v(50);if(w<1||h<1||x+w>m.w||y+h>m.h)return false;out.resize((size_t)w*h*4);for(int Y=0;Y<h;Y++)memcpy(&out[(size_t)Y*w*4],&m.p[((size_t)(y+Y)*m.w+x)*4],(size_t)w*4);return true;}
 struct R4{float x,y,w,h;bool has(float X,float Y)const{return X>=x&&Y>=y&&X<x+w&&Y<y+h;}};
 // ---------------------------------------------------------------- canvas; everything is given in units, S pixels each
 static std::vector<uint8_t> cv;static int cw=0,ch=0;static float S=1,W=480,H=320;

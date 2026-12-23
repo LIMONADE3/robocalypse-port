@@ -1972,10 +1972,12 @@ return;
 void f_bb420(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 return;
 }
-void f_bb424(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void o_bb424(CPU*);
+void g_bb424(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 W8(r[0]+0x24u,r[1]);
 return;
 }
+void f_bb424(CPU*c){o_bb424(c);}
 void f_bb42c(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[1]=r[1]+0x14u;
 r[12]=r[0];

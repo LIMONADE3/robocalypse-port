@@ -260,6 +260,14 @@ void hover_frame(){if(g_extra)return;hot.swap(hotNext);hotNext.clear();
 }
 // bx,by on the game's own screen, wx,wy from the window's corner, both in game units
 static std::vector<uint32_t> chosen;   // robots chosen by a box or a click, by handle
+// what an Action or Defend order at X,Y would become. The same questions in the same order as the game asks when the click comes (22bd8)
+static int onto(CPU*c,int X,int Y,bool defend){const uint32_t w=R32(0x103948),me=call(c,0x41c54,{});if(!w||!me)return flagKind;const int tx=X>>4,ty=Y>>4;const uint32_t cx=(uint32_t)(tx*16+8),cy=(uint32_t)(ty*16+8),fog=call(c,0xc0740,{});
+  if(!fog||call(c,R32(R32(fog)),{fog,(uint32_t)X,(uint32_t)Y})){
+    if(const uint32_t u=call(c,0x41be8,{(uint32_t)X,(uint32_t)Y,0}))return CUR_FLAG+(call(c,0x49158,{R32(u+780),me})==1?5:7);
+    if(const uint32_t b=call(c,0x3e1c0,{w+836,cx,cy}))return CUR_FLAG+(call(c,0x49158,{R32(b+48),me})==1?5:8);
+    if(const uint32_t z=call(c,0x3e5c0,{w+836,cx,cy})){if(call(c,0x40d30,{z}))return CUR_FLAG+6;return CUR_FLAG+(R32(z+0x24)==me?1:2);}}
+  const uint32_t mind=R32(0xfc734),goal=mind?R32(mind+0x14):0;if(!goal)return flagKind;const uint32_t at=(uint32_t)tx<<16|(uint16_t)ty,o=call(c,R32(R32(goal)),{goal,at});const bool ours=call(c,0x49158,{me,o})==0;
+  if(defend)return ours?CUR_FLAG+1:CUR_FLAG_NOT;if(ours)return CUR_FLAG+3;return CUR_FLAG+(!fog||call(c,R32(R32(fog)),{fog,(uint32_t)X,(uint32_t)Y})?2:4);}
 int hover(CPU*c,float bx,float by,float wx,float wy){if(hot.empty()&&!live())return CUR_ARROW;bool l=live();std::string top;if(!hot.empty())top=hot.back().win;
   int panel=-1;if(l){for(int i=2;i>=0&&panel<0;i--){if(i==2&&!paused())continue;Place r=place(i);bool in=bx>=r.x&&by>=r.y&&bx<r.x+r.w*r.s&&by<r.y+r.h*r.s;if(i==0&&in)in=landscape_?bx>=g_lw-r.cut:by<r.cut;if(in)panel=i;}}
   for(size_t i=hot.size();i--;){auto&h=hot[i];const std::string&nm=h.win;if(l?paused()&&nm.compare(0,10,"PausePanel"):nm!=top)continue;if(l&&panel>=0&&!nm.empty()&&nm.compare(0,10,"PausePanel")&&nm!="InfoPanel")continue;if(bx>=h.x0&&bx<h.x1&&by>=h.y0&&by<h.y1)return CUR_HAND;}
@@ -272,8 +280,9 @@ int hover(CPU*c,float bx,float by,float wx,float wy){if(hot.empty()&&!live())ret
 #endif
   uint32_t v=m+160;float W=g_lh,H=g_lw,cx,cy;if(!landscape_)std::swap(W,H);viewCentre(v,cx,cy);int X=(int)lrintf(cx+(wx-W/2)*g_zoom),Y=(int)lrintf(cy+(wy-H/2)*g_zoom);if(X<lim[0]||Y<lim[1]||X>=lim[2]||Y>=lim[3])return none;
   static uint32_t t=0;if(!t)t=gmalloc(32);call(c,0x5602c,{st,(uint32_t)X,(uint32_t)Y,t});uint32_t me=call(c,0x41c54,{}),u=R32(t),b=R32(t+8),d=R32(t+16),p=R32(t+24),own=u?R32(u+780):b?R32(b+48):p?R32(p+40):0;
-  const bool enemy=own&&own!=me&&(u||b)&&call(c,0x49158,{me,own})==1;if(enemy&&(hero||(!chosen.empty()&&!placing)||(placing&&flagKind==CUR_ACTION)))return CUR_ENEMY;
-  if(placing||(!u&&!b&&!p&&!d))return none;if(own==me)return p&&!u&&!b?CUR_BUILD:CUR_HAND;return CUR_LOOK;}
+  const bool enemy=own&&own!=me&&(u||b)&&call(c,0x49158,{me,own})==1;if(enemy&&(hero||(!chosen.empty()&&!placing)))return CUR_ENEMY;
+  if(placing)return onto(c,X,Y,flagKind==CUR_DEFEND);
+  if(!u&&!b&&!p&&!d)return none;if(own==me)return p&&!u&&!b?CUR_BUILD:CUR_HAND;return CUR_LOOK;}
 // ---- PC: drag a box with the left button to choose robots, right click sends them (see newmode.cpp)
 uint32_t cmd_world();uint32_t unit_of(CPU*,uint32_t);uint32_t unit_job(uint32_t);int unit_kind(CPU*,uint32_t);bool units_can_command();void units_command(CPU*,uint32_t,const std::vector<uint32_t>&,int);   // 0 walk, 1 walk to an enemy, 2 fight everything on the way
 static void whole_group(CPU*);
@@ -382,6 +391,9 @@ void hero_aim_off(){if(const uint32_t s=heroState())W8(s+0x38,0);}
 void click_away(CPU*c,float bx,float by){(void)c;if(!presses.empty())return;let_go();presses.push_back({"@TAP",0,now_ns(),bx,by});}
 // PC: right click on a robot in a building's menu takes one of them off the list again
 static std::string pendingCancel;
+// anywhere else with a building open: take back what is being made, or, if there is nothing, let go of the building
+bool building_cancel(CPU*c){if(!live()||paused()||talking(c)||!chosen.empty())return false;std::string win;const Hot*queued=nullptr;bool counts=false;for(auto&h:hot)if(buildMenu(h.win)){win=h.win;const uint32_t n=R32(h.b+0x48);if(h.name=="Build"||h.name=="Cancel"||n<'0'||n>'9')continue;counts=true;/* how many are ordered stands on the button; the lit one first */if(n>'0'&&(!queued||R8(h.b+0x34)))queued=&h;}
+  if(win.empty())return false;const Hot*x=button(win,"Cancel");if(x&&!counts&&!R8(x->b+0x34)){tapEl(c,x->b);return true;}if(x&&queued){const uint32_t a=queued->b,b=x->b;tapEl(c,a);tapEl(c,b);return true;}if(presses.empty()&&button("MissionMap","Clear"))press("Clear");return true;}
 bool queue_cancel(CPU*c,float bx,float by){if(!live()||paused()||talking(c))return false;for(size_t i=hot.size();i--;){const Hot h=hot[i];if(!buildMenu(h.win)||bx<h.x0||by<h.y0||bx>=h.x1||by>=h.y1)continue;if(h.name=="Build")return true;tapEl(c,h.b);if(h.name!="Cancel"){if(const Hot*b=button(h.win,"Cancel"))tapEl(c,b->b);else pendingCancel=h.win;}return true;}return false;}
 // where the chosen ones are now, in window game units
 void chosen_marks(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(chosen.empty()||!field_view(cx,cy,W,H,z)){if(!live())chosen.clear();return;}if(paused())return;for(uint32_t h:chosen){uint32_t u=unit_of(c,h);if(!u)continue;out.push_back(W/2+((int)R32(u+0x58)-cx)/z);out.push_back(H/2+((int)R32(u+0x5c)-cy)/z);}out.push_back(z);}
@@ -402,7 +414,9 @@ void hero_signs(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(!
 static uint32_t mapEl(const char*name){uint32_t st=R32(mission()+0x12a68),ui=st?R32(st+0x30):0;if(!ui)return 0;uint32_t head=R32(ui+0x2d70);int k=0;if(head)for(uint32_t n=R32(head);n&&n!=head&&k<80;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e||!R32(e+0x28)||strcmp(gs(R32(e+0x28)),name))continue;Win*w=winof(R32(e+0x30));if(w&&w->name=="MissionMap")return e;}return 0;}
 static uint32_t clearEl(){return mapEl("Clear");}
 // the big "Defeat" stays for five seconds, then whoever watches the others play on can see the battlefield
-static void defeat_text(){static uint32_t of=0;static uint64_t since=0;if(freshBattle){freshBattle=false;since=0;}if(!live())return;const uint32_t e=mapEl("Defeat");if(!e)return;if(of!=e){of=e;since=0;}if(R8(e+0x24))return;const uint64_t t=now_ns();if(!since){since=t;if(g_verbose)logf_("defeat text on");}if(t-since>5000000000ull){W8(e+0x24,1);}}
+// The game switches it on again with every step, so from then on the switch itself (0: show) does nothing for it
+static uint32_t gone=0;extern "C" void g_bb424(CPU*);OVERRIDE(bb424){if(gone&&A0==gone)A1=1;g_bb424(c);}
+static void defeat_text(){static uint32_t of=0;static uint64_t since=0;if(freshBattle){freshBattle=false;since=0;gone=0;}if(!live()){gone=0;return;}const uint32_t e=mapEl("Defeat");if(!e)return;if(of!=e){of=e;since=0;gone=0;}if(R8(e+0x24))return;const uint64_t t=now_ns();if(!since){since=t;if(g_verbose)logf_("defeat text on");}if(t-since>5000000000ull){if(g_verbose&&!gone)logf_("defeat text off");gone=e;W8(e+0x24,1);}}
 
 void chosen_x(CPU*c){static uint32_t ours=0,state=0;defeat_text();if(!live()){ours=0;return;}{static bool had=false;const bool h=hero_chosen();if(h&&!had)chosen.clear();had=h;}   /* a hero's picture was clicked: from now on it is only about him */
   for(size_t i=0;i<chosen.size();)if(unit_of(c,chosen[i]))i++;else chosen.erase(chosen.begin()+(long)i);

@@ -78,3 +78,17 @@ void hero_balance(const std::string&path,std::vector<uint8_t>&b){auto is=[&](con
     for(auto&w:W)if(rd(w.at)==w.hit&&rd(w.at+16)==w.wait&&rd(w.at+8)==w.area){wr(w.at,w.hit*2);wr(w.at+16,w.wait/2);wr(w.at+8,w.wide);}else logf_("weapon at %d is not the usual one",w.at);
     if(rd(3056)==63&&rd(3056+8)==65)wr(3056+8,100);}
   else if(is("/db/rpgconsts.bin"))for(int l=0;l<10;l++)if(rd(0x158+8*l)==10)wr(0x158+8*l,15);}
+
+// ---- Action and Defend flags. In the original an order close to an earlier flag only took that flag away, so that of several orders at one
+// place every other one did nothing. For people the new flag now takes the old one's place. And a flag on open ground went out by itself
+// after 600 steps, on the large maps before anybody had arrived: it stays until it is cleared, replaced, or the fifth one pushes it out
+#include "match.h"
+#include "newmode.h"
+static bool person(CPU*c,uint32_t p){if(!p)return false;const int id=(int16_t)R16(p+0x178);if(g_new.on)return id>=0&&id<g_new.n&&g_new.s[id].kind==1;if(match::playing())return id>=0&&id<MAXP&&match::lobby().s[id].kind==1;return p==call(c,0x41c54,{});}
+extern "C" void g_1b2fc(CPU*);OVERRIDE(1b2fc){const uint32_t a=A0,map=A1,what=A2,by=A3;if(!person(c,R32(a))){A0=a;A1=map;A2=what;A3=by;g_1b2fc(c);return;}
+  for(uint32_t f=R32(a+0xc38);f!=R32(a+0xc3c);f+=296)if(call(c,0x14910,{f,what})){call(c,0x1cef0,{R32(a+8),f});call(c,0x11230,{R32(a+4),f});call(c,0x17104,{R32(a+12),f});call(c,0x14a5c,{f,map});}
+  A0=a;A1=map;A2=what;A3=by;g_1b2fc(c);}   // nothing of that kind is near any more, so it puts the new one down
+extern "C" void g_14ac0(CPU*);OVERRIDE(14ac0){const uint32_t f=A0,k=R32(f);if((k==3||k==4)&&R32(f+4)>598){const uint32_t b=A1,d=A2,p=A3;if(person(c,p))W32(f+4,598);A0=f;A1=b;A2=d;A3=p;}g_14ac0(c);}
+#ifdef ROBO_TEST
+extern "C" void g_14e68(CPU*);OVERRIDE(14e68){if(getenv("FLAGLOG"))logf_("FLAG type %d",(int)A1);g_14e68(c);}
+#endif
