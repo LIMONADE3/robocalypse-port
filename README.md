@@ -23,11 +23,13 @@ PC controls in a mission:
 | Q (or the red "attack" button), then click | attack move: the selected robots and heroes walk there and fight every enemy robot and building on the way. Right click or Escape calls it off |
 | ~ | select all fighting robots and heroes |
 | drag a box with the left mouse button | choose your fighting robots and heroes inside it (builders are left out); they get a green ring on the ground. The X at the right edge or Escape lets them go |
-| click one of your robots | choose just that one; its card with its health shows at the top right. A click anywhere else works as before |
-| right click | send the chosen robots there. They walk without fighting and shoot again once they have arrived. On an enemy robot or building: attack it. With only a hero chosen, move the hero |
+| click one of your robots or heroes | choose just that one, also in front of a building; its card with its health shows at the top right. The left button never sends anybody anywhere |
+| right click | send the chosen robots there. They walk without fighting and shoot again once they have arrived. On an enemy robot or building: attack it. With only a hero chosen, move the hero. On a robot in a building's queue: cancel it. While an ability waits for its target: call it off |
 | (sent robots) | they stay where they were sent until you put down an Action or Defend flag, then they go back to their squad. Medics hold their place too and heal the wounded around it; sent at an enemy, they stay a little behind the others. |
 | mouse wheel | zoom (the starting distance is `zoom=` in `robocalypse.ini`) |
 | F9 | let the mouse leave the window / keep it inside |
+| F11 (or Alt+Enter) | full screen. It stays an ordinary window, so that Discord and the like can share it |
+| F3 | show how many pictures a second the game makes |
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
 | Z, X, C | nothing chosen: Action (attack) flag, Defend flag, then click where; clear flags |
 | Z, X, C, V, B, N | a building chosen: order the first, second ... unit or hero at once (each button shows its letter). An empty pad: show that building, press again to build it. A hero chosen: use its abilities. A group with heroes in it: the abilities of all of them, hero after hero; anvil and fake flag then wait for a click on the ground |
@@ -60,13 +62,14 @@ Install the APK, import the .ipa and music.pak on the first screen, tap Play.
 | ability buttons at the bottom | with heroes among the chosen robots: what each of them can do |
 
 ## The two leaders
-There are no squads any more (in the campaign neither). "Near" is one and a half times the reach of Warlord's Demoralize.
+There are no squads any more (in the campaign neither). "Near" is one and a half times the reach of Warlord's Demoralize, for Payne three times.
+All six heroes have twice the health of the original, do twice the damage and attack twice as often. Pyro's flames also burn the robots around the one they hit, and Viper's anvil hits a wider circle and can be thrown half as far again.
 
 | Button | What it does |
 |---|---|
 | Payne, fist (War Cry) | 1 more damage for him and the 4 nearest soldiers or heavies, 10 seconds |
 | Payne, heart | needs a full energy bar and uses all of it: 15 HP for him and for the 4 weakest robots near him |
-| Warlord, lightning bolt | 40 energy: he and the 4 nearest robots walk 50% faster for 10 seconds |
+| Warlord, lightning bolt | 40 energy: the 4 nearest robots walk 50% faster for 10 seconds, he himself 150% |
 | Warlord, thumb down | Demoralize, as before |
 
 ## Videos

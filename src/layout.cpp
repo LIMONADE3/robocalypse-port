@@ -289,7 +289,8 @@ bool hero_chosen(){uint32_t m=mission(),st=m?R32(m+0x12a68):0;return st&&R32(st)
 // window position (game units from the corner) <-> battlefield pixels
 // W/2,H/2 is where the field's centre is on the screen: on phones the strip pushes it aside (0: strip on the right, 1: left, 3: top, 2: bottom)
 bool field_view(float&cx,float&cy,float&W,float&H,float&z){if(!live())return false;viewCentre(mission()+160,cx,cy);W=g_lh+(orient_&1?hud():-hud());H=g_lw;if(!landscape_)std::swap(W,H);z=g_zoom;return true;}
-void choose_box(CPU*c,float ax,float ay,float bx,float by){chosen.clear();float cx,cy,W,H,z;if(!field_view(cx,cy,W,H,z)||!cmd_world())return;if(ax>bx)std::swap(ax,bx);if(ay>by)std::swap(ay,by);
+static void let_go();
+void choose_box(CPU*c,float ax,float ay,float bx,float by){chosen.clear();let_go();float cx,cy,W,H,z;if(!field_view(cx,cy,W,H,z)||!cmd_world())return;if(ax>bx)std::swap(ax,bx);if(ay>by)std::swap(ay,by);
   float x0=cx+(ax-W/2)*z-10,x1=cx+(bx-W/2)*z+10,y0=cy+(ay-H/2)*z-10,y1=cy+(by-H/2)*z+10;uint32_t me=call(c,0x41c54,{}),w=cmd_world();static uint32_t t=0;if(!t)t=gmalloc(8);
   for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);
 #ifdef ROBO_TEST
@@ -363,10 +364,25 @@ void group_pick(CPU*c,int k){if(!group_ready(c)||k<0||k>9||!units_can_command())
 // what the signs in the corner show: digit, the kind most of them are (0-3 robots, 10 + hero), how many, chosen now
 void group_views(CPU*c,std::vector<std::array<int,4>>&out){out.clear();if(!group_ready(c))return;bool any=false;for(auto&g:groups)any|=!g.empty();if(!any)return;group_prune(c);std::vector<uint32_t> now=chosen;std::sort(now.begin(),now.end());
   for(int i=1;i<=10;i++){const auto&g=groups[i%10];if(g.empty())continue;std::map<int,int> n;for(uint32_t h:g){const uint32_t u=unit_of(c,h);const int k=unit_kind(c,u);n[k>=1&&k<=6?10+k:(int)(call(c,0x4fe34,{u+0x2bc})&3)]++;}int best=0,most=0;for(auto&e:n)if(e.second>=most){most=e.second;best=e.first;}auto s=g;std::sort(s.begin(),s.end());out.push_back({i%10,best,(int)g.size(),s==now});}}
-// a plain click on one of your own fighting robots chooses it alone. true: one was there
-bool choose_at(CPU*c,float wx,float wy){float cx,cy,W,H,z;if(!field_view(cx,cy,W,H,z)||!cmd_world())return false;float X=cx+(wx-W/2)*z,Y=cy+(wy-H/2)*z;uint32_t me=call(c,0x41c54,{}),w=cmd_world(),best=0;float bd=1e9f;
-  for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);if(j==0xf7f3c||!j||unit_kind(c,u))continue;float dx=(int)R32(u+0x58)-X,dy=(int)R32(u+0x5c)-12-Y,d=dx*dx+dy*dy;if(d<bd&&d<22*22){bd=d;best=u;}}
-  if(!best)return false;static uint32_t t=0;if(!t)t=gmalloc(8);call(c,0x4bf50,{t,best});chosen={R32(t)};whole_group(c);return true;}
+struct Press{std::string name;int stage;uint64_t at;float x,y;};static std::vector<Press> presses;static std::string pendingBuild;static bool tapEl(CPU*,uint32_t);   // the Build button wasn't there yet: press it on the next frame
+static const Hot*button(const std::string&win,const char*name){for(size_t i=hot.size();i--;)if(hot[i].win==win&&hot[i].name==name)return &hot[i];return nullptr;}
+static void press(const char*name){if(presses.size()<12)presses.push_back({name,0,now_ns(),0,0});}
+// a plain click on one of your own fighting robots or heroes chooses it alone, also in front of a building. true: one was there.
+// Whoever stands furthest in front counts; what is clickable is as large as the robot
+bool choose_at(CPU*c,float wx,float wy){float cx,cy,W,H,z;if(!field_view(cx,cy,W,H,z)||!cmd_world())return false;float X=cx+(wx-W/2)*z,Y=cy+(wy-H/2)*z;uint32_t me=call(c,0x41c54,{}),w=cmd_world(),best=0;int by=0;
+  for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);if(j==0xf7f3c||!j)continue;const int k=unit_kind(c,u);const float hw=k?22.f:16.f,up=k?46.f:36.f,dx=(int)R32(u+0x58)-X,dy=Y-(int)R32(u+0x5c);if(fabsf(dx)>hw||dy>8||dy<-up)continue;if(!best||(int)R32(u+0x5c)>by){by=(int)R32(u+0x5c);best=u;}}
+  if(!best)return false;const int k=unit_kind(c,best);static const char*const NAME[]={"","HeroSergeant","HeroCommando","HeroScout","HeroGeneral","HeroPyro","HeroSniper"};
+  if(k){if(k>6||!button("MissionMap",NAME[k])||!presses.empty())return false;chosen.clear();press(NAME[k]);return true;}
+  chosen.clear();let_go();static uint32_t t=0;if(!t)t=gmalloc(8);call(c,0x4bf50,{t,best});chosen={R32(t)};whole_group(c);return true;}
+// a hero is chosen and one of his abilities waits for its target
+static uint32_t heroState(){return hero_chosen()?R32(mission()+0x12a68):0;}
+bool hero_aiming(){const uint32_t s=heroState();return s&&R8(s+0x38);}
+void hero_aim_off(){if(const uint32_t s=heroState())W8(s+0x38,0);}
+// PC: the left button only chooses. With a hero chosen the game would send him to the clicked place: let go of him first, then click
+void click_away(CPU*c,float bx,float by){(void)c;if(!presses.empty())return;let_go();presses.push_back({"@TAP",0,now_ns(),bx,by});}
+// PC: right click on a robot in a building's menu takes one of them off the list again
+static std::string pendingCancel;
+bool queue_cancel(CPU*c,float bx,float by){if(!live()||paused()||talking(c))return false;for(size_t i=hot.size();i--;){const Hot h=hot[i];if(!buildMenu(h.win)||bx<h.x0||by<h.y0||bx>=h.x1||by>=h.y1)continue;if(h.name=="Build")return true;tapEl(c,h.b);if(h.name!="Cancel"){if(const Hot*b=button(h.win,"Cancel"))tapEl(c,b->b);else pendingCancel=h.win;}return true;}return false;}
 // where the chosen ones are now, in window game units
 void chosen_marks(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(chosen.empty()||!field_view(cx,cy,W,H,z)){if(!live())chosen.clear();return;}if(paused())return;for(uint32_t h:chosen){uint32_t u=unit_of(c,h);if(!u)continue;out.push_back(W/2+((int)R32(u+0x58)-cx)/z);out.push_back(H/2+((int)R32(u+0x5c)-cy)/z);}out.push_back(z);}
 // The rings under them lie on the ground: they are drawn after the map and before everything that stands on it
@@ -394,16 +410,14 @@ void chosen_x(CPU*c){static uint32_t ours=0,state=0;defeat_text();if(!live()){ou
   if(!chosen.empty()){if(R8(e+0x24)){W8(e+0x24,0);ours=e;state=R32(st);}}else{if(ours==e)W8(e+0x24,1);ours=0;}}
 // ---- keys that press buttons. They do it like a finger: down, a moment later up, so everything sounds and moves as usual
 void touch_event(CPU*c,int phase,float x,float y);
-struct Press{std::string name;int stage;uint64_t at;float x,y;};static std::vector<Press> presses;static std::string pendingBuild;static bool tapEl(CPU*,uint32_t);   // the Build button wasn't there yet: press it on the next frame
-static const Hot*button(const std::string&win,const char*name){for(size_t i=hot.size();i--;)if(hot[i].win==win&&hot[i].name==name)return &hot[i];return nullptr;}
-static void press(const char*name){if(presses.size()<12)presses.push_back({name,0,now_ns(),0,0});}
 static void let_go(){if(chosen.empty()&&button("MissionMap","Clear")&&presses.empty())press("Clear");}   // of what the game itself has open: a building's menu, a hero
 static const Hot*button(const std::string&name){for(size_t i=hot.size();i--;)if(hot[i].mission&&hot[i].name==name)return &hot[i];return nullptr;}
 bool on_clear(float bx,float by){const Hot*h=button("MissionMap","Clear");return h&&bx>=h->x0&&bx<h->x1&&by>=h->y0&&by<h->y1;}
 static uint32_t ownHQ(CPU*c);
-void keys_poll(CPU*c){if(!pendingBuild.empty()){std::string w=pendingBuild;pendingBuild.clear();if(const Hot*b=button(w,"Build"))tapEl(c,b->b);}if(presses.empty())return;uint64_t t=now_ns();Press&p=presses[0];if(p.stage==1){if(t-p.at>60000000ull){touch_event(c,3,p.x,p.y);p.stage=2;p.at=t;}return;}
+void keys_poll(CPU*c){if(!pendingCancel.empty()){std::string w=pendingCancel;pendingCancel.clear();if(const Hot*b=button(w,"Cancel"))tapEl(c,b->b);}if(!pendingBuild.empty()){std::string w=pendingBuild;pendingBuild.clear();if(const Hot*b=button(w,"Build"))tapEl(c,b->b);}if(presses.empty())return;uint64_t t=now_ns();Press&p=presses[0];if(p.stage==1){if(t-p.at>60000000ull){touch_event(c,3,p.x,p.y);p.stage=2;p.at=t;}return;}
   if(p.stage==2){if(t-p.at>50000000ull)presses.erase(presses.begin());return;}if(!live()||paused()||talking(c)||t-p.at>600000000ull){presses.clear();return;}
   if(p.name=="@HQ"){uint32_t b=ownHQ(c);if(!b){presses.clear();return;}if(t-p.at<40000000ull)return;float cx,cy;viewCentre(mission()+160,cx,cy);float W=g_lh,H=g_lw;if(!landscape_)std::swap(W,H);float x=W/2+(S32(b+96)-cx)/g_zoom,y=H/2+(S32(b+100)-cy)/g_zoom;p.x=landscape_?H-y:x;p.y=landscape_?x:y;}
+  else if(p.name=="@TAP"){if(t-p.at<40000000ull)return;}
   else{const Hot*h=button(p.name);if(!h)return;p.x=(h->x0+h->x1)/2;p.y=(h->y0+h->y1)/2;}p.stage=1;p.at=t;touch_event(c,0,p.x,p.y);}
 // what the open menu offers, from left to right, the lowest row first. win: the menu
 static std::vector<const Hot*> offers(std::string&win){std::vector<const Hot*> v;for(auto&h:hot){if(h.name.empty()||!(buildMenu(h.win)||h.win=="HeroSelectedState"))continue;if(h.name=="Build"||h.name=="Cancel")continue;win=h.win;v.push_back(&h);}
@@ -442,7 +456,7 @@ bool key_hero(CPU*c,int k){if(!live()||paused()||talking(c))return false;auto v=
 bool key_close(CPU*c){if(!live()||paused()||talking(c))return false;if(attack_armed(c)){armed=0;return true;}bool had=!chosen.empty();chosen.clear();if(!button("MissionMap","Clear"))return had;if(presses.empty())press("Clear");return true;}
 // H: look at the headquarters and choose it
 static uint32_t ownHQ(CPU*c){uint32_t w=R32(0x103948),me=w?call(c,0x41c54,{}):0;if(!w)return 0;w+=836;for(uint32_t b=call(c,0x3e1b0,{w});b;b=call(c,0x3e1b8,{w,b}))if(call(c,0x3a4f8,{b})==1&&R32(b+48)==me)return b;return 0;}
-bool key_hq(CPU*c){if(!live()||paused()||talking(c)||!presses.empty())return false;uint32_t b=ownHQ(c);if(!b)return false;call(c,0x58380,{mission()+52,R32(b+96),R32(b+100)});g_camx=g_camy=0;if(button("MissionMap","Clear"))press("Clear");press("@HQ");return true;}   // with a hero chosen, a tap on the HQ would only send him there
+bool key_hq(CPU*c){if(!live()||paused()||talking(c)||!presses.empty())return false;uint32_t b=ownHQ(c);if(!b)return false;chosen.clear();call(c,0x58380,{mission()+52,R32(b+96),R32(b+100)});g_camx=g_camy=0;if(button("MissionMap","Clear"))press("Clear");press("@HQ");return true;}   // with a hero chosen, a tap on the HQ would only send him there
 // the hero the game itself has selected
 static uint32_t heroUnit(CPU*c){uint32_t st=R32(mission()+0x12a68),w=cmd_world(),me=call(c,0x41c54,{});static uint32_t t=0;if(!t)t=gmalloc(8);if(!st||!w)return 0;
   for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me||!unit_kind(c,u))continue;call(c,0x4bf50,{t,u});const uint32_t h=R32(t);for(uint32_t o=0;o<0x60;o+=4)if(R32(st+o)==u||R32(st+o)==h){if(g_verbose)logf_("hero %x is at state +%x",u,o);return h;}}

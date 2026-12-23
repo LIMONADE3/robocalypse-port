@@ -88,27 +88,50 @@ struct AbleView{float r[4];int icon,look;bool own;};void able_views(CPU*,std::ve
 static float units(float&x,float&y){int w,h;winsize(&w,&h);float s;gl_fit(w,h,ori,x,y,s);return s;}
 // On fast screens the battlefield is drawn again between two of the game's own frames (60 per second), so that the camera moves
 // at the screen's rate. Everything else still advances 60 times per second.
+// F11. A window that covers the screen exactly is taken by the graphics driver as a full-screen game: its pictures then go straight to the
+// screen, and whoever films windows (Discord, for one) keeps seeing the last one from before. A frameless window one line taller than the
+// screen looks the same and stays an ordinary window.
+static void full_screen(){static bool on=false,big=false;static int x,y,w,h;
+#ifdef _WIN32
+  bool plain=true;
+#else
+  bool plain=getenv("ROBO_FULL")!=nullptr;
+#endif
+  if(SDL_GetWindowFlags(W)&SDL_WINDOW_FULLSCREEN){SDL_SetWindowFullscreen(W,0);return;}
+  if(on){on=false;SDL_SetWindowBordered(W,SDL_TRUE);SDL_SetWindowSize(W,w,h);SDL_SetWindowPosition(W,x,y);if(big)SDL_MaximizeWindow(W);return;}
+  SDL_Rect r;int d=SDL_GetWindowDisplayIndex(W);if(!plain||d<0||SDL_GetDisplayBounds(d,&r)){SDL_SetWindowFullscreen(W,SDL_WINDOW_FULLSCREEN_DESKTOP);return;}
+  big=(SDL_GetWindowFlags(W)&SDL_WINDOW_MAXIMIZED)!=0;if(big)SDL_RestoreWindow(W);SDL_GetWindowPosition(W,&x,&y);SDL_GetWindowSize(W,&w,&h);
+  SDL_SetWindowBordered(W,SDL_FALSE);SDL_SetWindowPosition(W,r.x,r.y);SDL_SetWindowSize(W,r.w,r.h+1);SDL_SetWindowPosition(W,r.x,r.y);on=true;
+  int a,b,e,f;SDL_GetWindowPosition(W,&a,&b);SDL_GetWindowSize(W,&e,&f);logf_("full screen: %d,%d %dx%d on %dx%d",a,b,e,f,r.w,r.h);
+  if(a!=r.x||b!=r.y||e<r.w||f<r.h){full_screen();SDL_SetWindowFullscreen(W,SDL_WINDOW_FULLSCREEN_DESKTOP);}}   // the system had other ideas
 static float hz(){static float h=60;static uint64_t at=0;if(now_ns()-at>2000000000ull||!at){at=now_ns();SDL_DisplayMode m;int d=SDL_GetWindowDisplayIndex(W);h=d>=0&&!SDL_GetCurrentDisplayMode(d,&m)&&m.refresh_rate>0?(float)m.refresh_rate:60;
 #ifdef ROBO_TEST
     if(getenv("ROBO_HZ"))h=(float)atof(getenv("ROBO_HZ"));
 #endif
   }return h;}
-static bool pointerMoved();static void present(bool fresh);static uint64_t shown=0;int plat_smooth(uint64_t nextFrame){static uint64_t rest=0;static float avg=0;static bool extra=false;static uint64_t was=0;bool field=cam_live()&&!ui_active();if(!PC||hz()<70||(!field&&!pointerMoved())){extra=false;return 0;}
+static bool pointerMoved();static void present(bool fresh);static uint64_t shown=0;extern bool g_extra;static bool smooth=false,dropped=false,rateOn=false;   // F3: how many pictures a second
+int plat_smooth(uint64_t nextFrame){static uint64_t rest=0;static float avg=0;static bool extra=false;static uint64_t was=0;bool field=cam_live()&&!ui_active();if(!PC||hz()<70||(!field&&!pointerMoved())){extra=smooth=false;if(dropped){dropped=false;return 1;}return 0;}
 #ifdef ROBO_TEST
   if(getenv("ROBO_EXTRA")){static bool odd=false;odd=!odd;if(odd&&field){if(getenv("HOTLOG"))logf_("EXTRA");return 1;}return 0;}
 #endif
   // a computer too slow for this keeps to the game's own frames: the battle itself must not slow down
-  if(extra){float q=(shown-was)/1e9f*hz();avg+=(std::min(q,6.f)-avg)*.05f;if(g_verbose){static int n=0;if(++n%100==0)logf_("extra pictures: %.2f screen periods each",avg);}if(avg>std::max(1.6f,.0125f*hz())){if(g_verbose)logf_("too slow for extra pictures: %.2f",avg);rest=now_ns()+20000000000ull;avg=0;extra=false;}}if(now_ns()<rest)return false;uint64_t p=(uint64_t)(1e9/hz()),n=now_ns();
-  static bool own=false;static float quick=1;static uint64_t next=0;if(extra&&!own){quick+=(std::min((shown-was)/(float)p,2.f)-quick)*.03f;if(quick<.6f){own=true;if(g_verbose)logf_("no vertical sync");}} // no vertical sync: keep the pace ourselves
-  if(own){next=next+p<n?n:std::min(next+p,n+p);uint64_t to=std::min(next,nextFrame);if(to>n+1000000)SDL_Delay((Uint32)((to-n)/1000000));while(now_ns()<to){}}
-  was=shown;extra=now_ns()<nextFrame;if(extra&&!field){present(false);return 2;}return extra;} // without vertical sync the pace is ours to keep
-static void camera(CPU*c){static uint64_t last=0;uint64_t n=now_ns();float dt=std::min((n-last)/1e9f,.06f);last=n;{float p=1/hz();if(fabsf(dt-p)<p*.3f)dt=p;} // an even step for every picture
+  const bool counts=extra&&shown!=was;if(counts){float q=(shown-was)/1e9f*hz();avg+=(std::min(q,6.f)-avg)*.05f;if(g_verbose){static int n=0;if(++n%100==0)logf_("extra pictures: %.2f screen periods each",avg);}if(avg>std::max(1.6f,.0125f*hz())){if(g_verbose)logf_("too slow for extra pictures: %.2f",avg);rest=now_ns()+20000000000ull;avg=0;extra=false;}}if(now_ns()<rest){smooth=false;if(dropped){dropped=false;return 1;}return false;}uint64_t p=(uint64_t)(1e9/hz()),n=now_ns();
+  static bool own=false;static float quick=1;if(counts&&!own){quick+=(std::min((shown-was)/(float)p,2.f)-quick)*.03f;if(quick<.6f){own=true;if(g_verbose)logf_("no vertical sync");}} // no vertical sync: keep the pace ourselves
+  // The game shows first and draws afterwards: its own picture is always the one from before, with the camera where it was then. Shown
+  // between ours it would be a step back. So it is left out (see plat_present), and one of ours comes in its place at once
+  const bool must=dropped;dropped=false;smooth=field;
+  if(own){static uint64_t next=0;const uint64_t due=next+p<n?n:std::min(next+p,n+p),to=must?due:std::min(due,nextFrame);if(must||due<nextFrame)next=due;if(to>n+1000000)SDL_Delay((Uint32)((to-n)/1000000));while(now_ns()<to){}}
+  was=shown;extra=must||now_ns()<nextFrame;if(extra&&!field){present(false);return 2;}return extra;} // without vertical sync the pace is ours to keep
+static void camera(CPU*c){static uint64_t last=0,seen=0;static double at=0;if(seen==shown)return;seen=shown;/* one step for every picture */uint64_t n=now_ns();const double p=1/hz(),t=n/1e9;float dt=std::min((n-last)/1e9f,.06f);last=n;
+  // The screen shows every picture for a whole number of its own periods, whatever the clock says about when we got to work on it.
+  // So the camera goes by periods, on a clock of its own that follows the real one gently
+  if(hz()>=70){double k=std::max(1.,floor((t-at)/p+.5));if(k*p>.06||at-t>3*p){at=t;}else{dt=(float)(k*p);at+=k*p;at+=(t-at)*.02;}}
   if(!cam_ready(c))return;
   auto on=[&](int a,int b){return keys[a]||keys[b];};
   float x=(float)on(hk(HK_RIGHT),SDLK_RIGHT)-(float)on(hk(HK_LEFT),SDLK_LEFT),y=(float)on(hk(HK_DOWN),SDLK_DOWN)-(float)on(hk(HK_UP),SDLK_UP);if(x&&y){x*=.7071f;y*=.7071f;}
   if(x||y)cam_move(c,x*380*dt,y*380*dt);}
 static void key(CPU*c,int k,bool dn){bool was=keys[k];keys[k]=dn;if(!dn||was)return;if(ui_capture(k)){keys[k]=false;return;}if(k>=SDLK_KP_1&&k<=SDLK_KP_0&&ui_key(k==SDLK_KP_0?'0':'1'+k-SDLK_KP_1))return;if(ui_key(k==SDLK_KP_PERIOD?'.':k==SDLK_KP_ENTER?13:k))return;if(k==SDLK_ESCAPE){if(!ui_back()&&!key_close(c))pause_key(c);return;}if(ui_active()||!cam_ready(c))return;
-  if(k>=SDLK_0&&k<=SDLK_9){if(keys[SDLK_LCTRL]||keys[SDLK_RCTRL])group_set(c,k-SDLK_0);else group_pick(c,k-SDLK_0);return;}
+  if(k>=SDLK_0&&k<=SDLK_9){group_pick(c,k-SDLK_0);return;}
   for(int i=0;i<6;i++)if(k==hk(HK_SLOT+i)&&key_offer(c,i))return;if(k==hk(HK_ATTACK))attack_arm(c,!attack_lit());else if(k==hk(HK_ALL))choose_all(c);else if(k==hk(HK_HERO1)||k==hk(HK_HERO2))key_hero(c,k==hk(HK_HERO2));else if(k==hk(HK_HQ))key_hq(c);else if(cmd(k))cmd_press(c,cmd(k));}
 static void wheel(CPU*c,float d,float mx,float my){if(!cam_ready(c)||!d)return;float x0,y0,s=units(x0,y0),z=g_zoom_want;g_zoom_want=std::min(2.2f,std::max(.7f,z*powf(.88f,d)));
   // keep the spot under the pointer where it is
@@ -142,7 +165,7 @@ static void present(bool fresh);
 void key_labels(CPU*,std::vector<std::pair<std::string,std::array<float,4>>>&);std::vector<uint8_t> key_badge(const std::string&,int);
 static std::vector<std::pair<std::string,std::array<float,4>>> labels;
 // ---- PC: left button drags a box around robots (a click still taps), the right button sends them, or the chosen hero
-void chosen_x(CPU*);bool on_clear(float,float);bool field_free(CPU*,float,float);bool choose_at(CPU*,float,float);bool hero_chosen();void choose_box(CPU*,float,float,float,float);void choose_none();bool send_chosen(CPU*,float,float);void chosen_marks(CPU*,std::vector<float>&);
+void chosen_x(CPU*);bool on_clear(float,float);bool field_free(CPU*,float,float);bool choose_at(CPU*,float,float);bool hero_aiming();void hero_aim_off();void click_away(CPU*,float,float);bool queue_cancel(CPU*,float,float);bool hero_chosen();void choose_box(CPU*,float,float,float,float);void choose_none();bool send_chosen(CPU*,float,float);void chosen_marks(CPU*,std::vector<float>&);
 static bool boxDown=false,boxing=false;static float boxA[2],boxB[2],tapAt[2];static uint64_t tapUp=0;static std::vector<float> marks,signs;void hero_signs(CPU*,std::vector<float>&);bool ui_picture(int,int,int,int,int,int,int,std::vector<uint8_t>&);
 static bool onField(CPU*c,float x,float y){int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);return field_free(c,bx,by);}
 static void toGame(float x,float y,float&gx,float&gy){int w,h;winsize(&w,&h);float x0,y0,u;gl_fit(w,h,ori,x0,y0,u);gx=(x-x0)/u;gy=(y-y0)/u;}
@@ -191,13 +214,14 @@ bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&
     case SDL_KEYUP:if(PC)key(c,e.key.keysym.sym,false);break;
     case SDL_MOUSEBUTTONDOWN:if(e.button.button==1&&!down&&!boxDown&&!tapUp){float x,y;evpos(e.button.x,e.button.y,x,y);if((extraDown=extraAt(c,x,y)))break;if(PC&&attack_armed(c)&&onField(c,x,y)){float gx,gy;toGame(x,y,gx,gy);attack_send(c,gx,gy);atkDown=true;break;}}
       if(PC&&e.button.button==3&&attack_armed(c)){attack_arm(c,false);break;}if(PC&&e.button.button==2)mid=true;if(e.button.button==1&&!down&&!boxDown){float x,y;evpos(e.button.x,e.button.y,x,y);if(PC&&!tapUp&&onField(c,x,y)){boxDown=true;boxing=false;boxA[0]=boxB[0]=x;boxA[1]=boxB[1]=y;}down=true;if(!PC){downX=x;downY=y;downField=onField(c,x,y);}tp(c,0,x,y);}
-      if(PC&&e.button.button==3&&!down&&!boxDown&&!tapUp){float x,y,gx,gy;evpos(e.button.x,e.button.y,x,y);toGame(x,y,gx,gy);if(!send_chosen(c,gx,gy)&&hero_chosen()&&onField(c,x,y))tap(c,x,y);}break;
+      if(PC&&e.button.button==3&&!down&&!boxDown&&!tapUp){float x,y,gx,gy;evpos(e.button.x,e.button.y,x,y);{int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);if(queue_cancel(c,bx,by))break;}if(hero_aiming()){hero_aim_off();break;}toGame(x,y,gx,gy);if(!send_chosen(c,gx,gy)&&hero_chosen()&&onField(c,x,y))tap(c,x,y);}break;
     case SDL_MOUSEMOTION:if(mid){float x,y,u=units(x,y);cam_move(c,-e.motion.xrel/u,-e.motion.yrel/u);}movedAt=now_ns();if(down&&!boxDown){float x,y;evpos(e.motion.x,e.motion.y,x,y);tp(c,1,x,y);}if(boxDown){evpos(e.motion.x,e.motion.y,boxB[0],boxB[1]);if(!boxing&&fabsf(boxB[0]-boxA[0])+fabsf(boxB[1]-boxA[1])>8){boxing=true;if(down){down=false;tp(c,4,boxA[0],boxA[1]);}}}break;
     case SDL_MOUSEBUTTONUP:if(e.button.button==1&&(extraDown||atkDown)){float x,y;evpos(e.button.x,e.button.y,x,y);if(extraDown&&extraAt(c,x,y)==extraDown){if(extraDown>=40)group_pick(c,extraDown-40);else if(extraDown>=10)able_press(c,extraDown-10);else if(extraDown==1)attack_arm(c,!attack_lit());else if(extraDown==3)pause_key(c);else ui_hotkeys();}extraDown=0;atkDown=false;break;}if(e.button.button==2)mid=false;if(e.button.button==1&&down&&!boxDown){down=false;float x,y;evpos(e.button.x,e.button.y,x,y);{int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,x,y,bx,by);if(on_clear(bx,by))choose_none();}
         // phones: with robots chosen, a tap on the field sends them there (a drag still moves the camera)
         float gx,gy,x0,y0;toGame(x,y,gx,gy);if(!PC&&downField&&hypotf(x-downX,y-downY)<10*units(x0,y0)&&(attack_armed(c)?attack_send(c,gx,gy):send_chosen(c,gx,gy)))tp(c,4,x,y);else tp(c,3,x,y);}
-      if(e.button.button==1&&boxDown){boxDown=false;evpos(e.button.x,e.button.y,boxB[0],boxB[1]);if(boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}else if(down){down=false;float gx,gy;toGame(boxA[0],boxA[1],gx,gy);bool one=choose_at(c,gx,gy);if(!one)choose_none();if(one&&hero_chosen())tp(c,4,boxA[0],boxA[1]);else tp(c,3,boxA[0],boxA[1]);}boxing=false;}break;
-    case SDL_KEYDOWN:if(PC&&!e.key.repeat&&(e.key.keysym.sym==SDLK_F11||(e.key.keysym.sym==SDLK_RETURN&&(e.key.keysym.mod&KMOD_ALT)))){bool fs=(SDL_GetWindowFlags(W)&SDL_WINDOW_FULLSCREEN)!=0;SDL_SetWindowFullscreen(W,fs?0:SDL_WINDOW_FULLSCREEN_DESKTOP);}if(PC&&!e.key.repeat&&e.key.keysym.sym==SDLK_F9){lockMouse=!lockMouse;ui_toast(lockMouse?"Mouse stays in the window (F9)":"Mouse can leave the window (F9)");}if(PC&&!e.key.repeat&&!(e.key.keysym.mod&(KMOD_CTRL|KMOD_ALT|KMOD_GUI)))key(c,e.key.keysym.sym,true);if(e.key.keysym.sym==SDLK_F10&&!e.key.repeat){int w,h;SDL_GetWindowSize(W,&w,&h);SDL_SetWindowSize(W,h,w);}break;
+      if(e.button.button==1&&boxDown){boxDown=false;evpos(e.button.x,e.button.y,boxB[0],boxB[1]);if(boxing){float ax,ay,bx,by;toGame(boxA[0],boxA[1],ax,ay);toGame(boxB[0],boxB[1],bx,by);choose_box(c,ax,ay,bx,by);}else if(down){down=false;float gx,gy;toGame(boxA[0],boxA[1],gx,gy);const bool aiming=hero_aiming(),one=!aiming&&choose_at(c,gx,gy);if(!one)choose_none();if(one)tp(c,4,boxA[0],boxA[1]);else if(hero_chosen()&&!aiming){tp(c,4,boxA[0],boxA[1]);int w,h;winsize(&w,&h);float bx,by;gl_map(w,h,ori,boxA[0],boxA[1],bx,by);click_away(c,bx,by);}else tp(c,3,boxA[0],boxA[1]);}boxing=false;}break;
+    case SDL_KEYDOWN:if(PC&&!e.key.repeat&&(e.key.keysym.sym==SDLK_F11||(e.key.keysym.sym==SDLK_RETURN&&(e.key.keysym.mod&KMOD_ALT)))){full_screen();}if(PC&&!e.key.repeat&&e.key.keysym.sym==SDLK_F3)rateOn=!rateOn;if(PC&&!e.key.repeat&&e.key.keysym.sym==SDLK_F9){lockMouse=!lockMouse;ui_toast(lockMouse?"Mouse stays in the window (F9)":"Mouse can leave the window (F9)");}if(PC&&!e.key.repeat){int k=e.key.keysym.sym;const int sc=e.key.keysym.scancode;if((k<SDLK_0||k>SDLK_9)&&sc>=SDL_SCANCODE_1&&sc<=SDL_SCANCODE_0&&k!=hk(HK_ALL))k=sc==SDL_SCANCODE_0?SDLK_0:SDLK_1+sc-SDL_SCANCODE_1;   /* the digit row, also where it types something else */
+      const int m=e.key.keysym.mod;if(!(m&(KMOD_CTRL|KMOD_ALT|KMOD_GUI)))key(c,k,true);else if((m&KMOD_CTRL)&&!(m&(KMOD_ALT|KMOD_GUI))&&k>=SDLK_0&&k<=SDLK_9&&!ui_active()&&cam_ready(c))group_set(c,k-SDLK_0);}if(e.key.keysym.sym==SDLK_F10&&!e.key.repeat){int w,h;SDL_GetWindowSize(W,&w,&h);SDL_SetWindowSize(W,h,w);}break;
 #if defined(__ANDROID__)||defined(IOS)
     case SDL_APP_WILLENTERBACKGROUND:g_active=false;fingers_lost();break;case SDL_APP_DIDENTERFOREGROUND:g_active=true;break;
 #endif
@@ -214,7 +238,7 @@ bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&
    if(w>0&&h>0&&(d!=dev||again==1)){dev=d;again=0;app_orient(c,d);}ori=app_orientation(c)&3;}
   if(PC){pointer(c);keys_poll(c);}
   if(!live.empty()){static long pos=0;if(FILE*f=fopen(live.c_str(),"r")){fseek(f,pos,SEEK_SET);char l[256];while(fgets(l,256,f)&&strchr(l,'\n')){pos=ftell(f);addcmd(l,now_ns()/1e9-t0);}fclose(f);}}
-  double t=now_ns()/1e9-t0;while(!script.empty()&&script[0].t<=t){Cmd k=script[0];script.erase(script.begin());if(k.op=="down")touch_event(c,0,k.x,k.y);else if(k.op=="move")touch_event(c,1,k.x,k.y);else if(k.op=="up")touch_event(c,3,k.x,k.y);else if(k.op=="wdown")tp(c,0,k.x,k.y);else if(k.op=="wmove")tp(c,1,k.x,k.y);else if(k.op=="wup")tp(c,3,k.x,k.y);else if(k.op=="key"||k.op=="unkey"){SDL_Event q;memset(&q,0,sizeof q);q.type=k.op=="key"?SDL_KEYDOWN:SDL_KEYUP;q.key.keysym.sym=k.a=="esc"?SDLK_ESCAPE:k.a=="ctrl"?SDLK_LCTRL:k.a=="f1"?SDLK_F1:k.a=="f2"?SDLK_F2:k.a[0];SDL_PushEvent(&q);}
+  double t=now_ns()/1e9-t0;while(!script.empty()&&script[0].t<=t){Cmd k=script[0];script.erase(script.begin());if(k.op=="down")touch_event(c,0,k.x,k.y);else if(k.op=="move")touch_event(c,1,k.x,k.y);else if(k.op=="up")touch_event(c,3,k.x,k.y);else if(k.op=="wdown")tp(c,0,k.x,k.y);else if(k.op=="wmove")tp(c,1,k.x,k.y);else if(k.op=="wup")tp(c,3,k.x,k.y);else if(k.op=="key"||k.op=="unkey"){SDL_Event q;memset(&q,0,sizeof q);static bool ctrl=false;if(k.a=="ctrl")ctrl=k.op=="key";q.key.keysym.mod=ctrl?KMOD_LCTRL:0;q.type=k.op=="key"?SDL_KEYDOWN:SDL_KEYUP;q.key.keysym.sym=k.a=="esc"?SDLK_ESCAPE:k.a=="ctrl"?SDLK_LCTRL:k.a=="f1"?SDLK_F1:k.a=="f2"?SDLK_F2:k.a=="f3"?SDLK_F3:k.a[0];SDL_PushEvent(&q);}
 #ifdef ROBO_TEST
     else if(k.op.size()==3&&k.op[0]=='f'&&(k.op[1]=='1'||k.op[1]=='2')&&k.op[2]>'9'){int w,h;winsize(&w,&h);SDL_Event q;const char o=k.op[2];if(k.op[1]=='1'){memset(&q,0,sizeof q);q.type=o=='d'?SDL_MOUSEBUTTONDOWN:o=='u'?SDL_MOUSEBUTTONUP:SDL_MOUSEMOTION;if(o=='m'){q.motion.x=(int)k.x;q.motion.y=(int)k.y;}else{q.button.button=1;q.button.x=(int)k.x;q.button.y=(int)k.y;}SDL_PushEvent(&q);}
       memset(&q,0,sizeof q);q.type=o=='d'?SDL_FINGERDOWN:o=='u'?SDL_FINGERUP:SDL_FINGERMOTION;q.tfinger.fingerId=k.op[1]-'0';q.tfinger.x=k.x/w;q.tfinger.y=k.y/h;SDL_PushEvent(&q);}
@@ -223,7 +247,7 @@ bool plat_pump(CPU*c){theCpu=c;static bool down=false;if(PC)camera(c);if(tapUp&&
     else if(k.op=="mid"){SDL_Event q;memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONDOWN;q.button.button=2;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEMOTION;q.motion.xrel=(int)k.x;q.motion.yrel=(int)k.y;SDL_PushEvent(&q);memset(&q,0,sizeof q);q.type=SDL_MOUSEBUTTONUP;q.button.button=2;SDL_PushEvent(&q);}
     else if(k.op=="size")SDL_SetWindowSize(W,(int)k.x,(int)k.y);else if(k.op=="raw"){gl_raw(k.a.c_str());logf_("raw %s orient %d",k.a.c_str(),app_orientation(c));}else if(k.op=="shot")shot=k.a;else if(k.op=="quit")quit=true;}
   return !quit;}
-void plat_present(){present(true);}
+void plat_present(){if(smooth&&!g_extra&&shot.empty()){dropped=true;return;}present(true);}
 // the box being dragged, and corners around every chosen robot
 // what a hero did for a robot, above its head: a heart or a lightning bolt, a dot of it as large as a dot of the battlefield
 std::vector<uint8_t> sign_picture(int,int,int&,int&);
@@ -263,7 +287,8 @@ static void present(bool fresh){int w,h;if(movie_on()&&!moviePic){gl_rebind();re
 #ifdef ROBO_TEST
   if(getenv("ROBO_VSYNC")){uint64_t p=(uint64_t)(1e9/hz()),e=(now_ns()/p+1)*p;while(now_ns()<e){}}
 #endif
-  shown=now_ns();gl_rebind();if(g_verbose){static uint64_t t=0;static int n=0;n++;if(shown-t>5000000000ull){logf_("%.1f pictures per second",n*1e9/(shown-t));t=shown;n=0;}}}
+  {static uint64_t from=0;static float slow=0;static int n=0;const uint64_t t=now_ns();slow=std::max(slow,(t-shown)/1e6f);n++;if(t-from>1000000000ull){if(rateOn){char b[120];snprintf(b,120,"%.0f pictures a second, screen %.0f Hz, slowest %.1f ms (F3)",n*1e9/(t-from),hz(),slow);ui_toast(b);}from=t;n=0;slow=0;}shown=t;}gl_rebind();
+  if(g_verbose){static uint64_t t=0;static int n=0;n++;if(shown-t>5000000000ull){logf_("%.1f pictures per second",n*1e9/(shown-t));t=shown;n=0;}}}
 #if defined(__linux__)&&!defined(__ANDROID__)
 #include <execinfo.h>
 #include <signal.h>
