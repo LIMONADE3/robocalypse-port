@@ -349,8 +349,9 @@ void choose_all(CPU*c){if(!live()||paused()||talking(c)||!units_can_command()||!
   for(uint32_t u=call(c,0x52e7c,{w+700});u&&v.size()<300;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;uint32_t j=unit_job(u);if(!j||j==0xf7f3c)continue;call(c,0x4bf50,{t,u});v.push_back(R32(t));}
   if(!v.empty())chosen=v;}
 // ---- control groups (PC): Ctrl and a digit remembers who is chosen, the digit alone chooses them again, twice quickly also looks at them
+static bool freshBattle=false;   // set as a battle begins, see defeat_text
 static std::vector<uint32_t> groups[10];static void let_go();
-void groups_clear(){for(auto&g:groups)g.clear();}
+void groups_clear(){freshBattle=true;for(auto&g:groups)g.clear();}
 static std::vector<uint32_t> fighters(CPU*);
 static bool group_ready(CPU*c){return g_pc&&live()&&!paused()&&!talking(c)&&!R8(mission()+0x1292c)&&cmd_world();}
 static void group_prune(CPU*c){if(!cmd_world())return;const uint32_t me=call(c,0x41c54,{});for(auto&g:groups)for(size_t i=0;i<g.size();){const uint32_t u=unit_of(c,g[i]);if(u&&R32(u+780)==me)i++;else g.erase(g.begin()+(long)i);}}
@@ -382,8 +383,12 @@ int hero_sign(CPU*,uint32_t);
 void hero_signs(CPU*c,std::vector<float>&out){out.clear();float cx,cy,W,H,z;if(!live()||paused()||!cmd_world()||!field_view(cx,cy,W,H,z))return;const uint32_t w=cmd_world(),me=call(c,0x41c54,{});
   for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=me)continue;const int k=hero_sign(c,u);if(!k)continue;out.push_back((float)k);out.push_back(W/2+((int)R32(u+0x58)-cx)/z);out.push_back(H/2+((int)R32(u+0x5c)-cy)/z);}if(!out.empty())out.push_back(z);}
 // The X at the right edge belongs to the game, which shows it while it has something chosen itself. Show it for our choice too
-static uint32_t clearEl(){uint32_t st=R32(mission()+0x12a68),ui=st?R32(st+0x30):0;if(!ui)return 0;uint32_t head=R32(ui+0x2d70);int k=0;if(head)for(uint32_t n=R32(head);n&&n!=head&&k<80;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e||!R32(e+0x28)||strcmp(gs(R32(e+0x28)),"Clear"))continue;Win*w=winof(R32(e+0x30));if(w&&w->name=="MissionMap")return e;}return 0;}
-void chosen_x(CPU*c){static uint32_t ours=0,state=0;if(!live()){ours=0;return;}{static bool had=false;const bool h=hero_chosen();if(h&&!had)chosen.clear();had=h;}   /* a hero's picture was clicked: from now on it is only about him */
+static uint32_t mapEl(const char*name){uint32_t st=R32(mission()+0x12a68),ui=st?R32(st+0x30):0;if(!ui)return 0;uint32_t head=R32(ui+0x2d70);int k=0;if(head)for(uint32_t n=R32(head);n&&n!=head&&k<80;n=R32(n),k++){uint32_t e=R32(n+0x88);if(!e||!R32(e+0x28)||strcmp(gs(R32(e+0x28)),name))continue;Win*w=winof(R32(e+0x30));if(w&&w->name=="MissionMap")return e;}return 0;}
+static uint32_t clearEl(){return mapEl("Clear");}
+// the big "Defeat" stays for five seconds, then whoever watches the others play on can see the battlefield
+static void defeat_text(){static uint32_t of=0;static uint64_t since=0;if(freshBattle){freshBattle=false;since=0;}if(!live())return;const uint32_t e=mapEl("Defeat");if(!e)return;if(of!=e){of=e;since=0;}if(R8(e+0x24))return;const uint64_t t=now_ns();if(!since){since=t;if(g_verbose)logf_("defeat text on");}if(t-since>5000000000ull){W8(e+0x24,1);}}
+
+void chosen_x(CPU*c){static uint32_t ours=0,state=0;defeat_text();if(!live()){ours=0;return;}{static bool had=false;const bool h=hero_chosen();if(h&&!had)chosen.clear();had=h;}   /* a hero's picture was clicked: from now on it is only about him */
   for(size_t i=0;i<chosen.size();)if(unit_of(c,chosen[i]))i++;else chosen.erase(chosen.begin()+(long)i);
   uint32_t st=R32(mission()+0x12a68);if(ours&&state!=(st?R32(st):0))ours=0;if(chosen.empty()&&!ours)return;uint32_t e=clearEl();if(!e){ours=0;return;}
   if(!chosen.empty()){if(R8(e+0x24)){W8(e+0x24,0);ours=e;state=R32(st);}}else{if(ours==e)W8(e+0x24,1);ours=0;}}

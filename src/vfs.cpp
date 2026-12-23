@@ -63,7 +63,7 @@ H(h_fopen){std::string p=gs(A0),m=gs(A1);GF*f=new GF;bool w=m[0]=='w',a=m[0]=='a
   if(g_verbose)logf_("fopen %s %s -> %s",p.c_str(),m.c_str(),ok?"ok":"FAIL");if(!ok){delete f;W32(c->err,2);RET(0);}
   hero_texts(p,f->d);
   // the two squad buttons and the eyes are gone from the game's sheet: ours are painted there instead (see able_icon)
-  if(p.size()>9&&p.compare(p.size()-9,9,"pvr/1.pvr")==0&&f->d.size()>=52+512*2*144)for(int y=0;y<144;y++)for(int x=0;x<512;x++)if((x>=144&&x<288)||x>=432){f->d[52+2*(size_t)(y*512+x)]=0;f->d[53+2*(size_t)(y*512+x)]=0;}
+  if(p.size()>12&&p.compare(p.size()-12,12,"ui/pvr/1.pvr")==0&&   /* only that one: the heroes' team colours are in a 1.pvr too */f->d.size()>=52+512*2*144)for(int y=0;y<144;y++)for(int x=0;x<512;x++)if((x>=144&&x<288)||x>=432){f->d[52+2*(size_t)(y*512+x)]=0;f->d[53+2*(size_t)(y*512+x)]=0;}
 if(g_pc&&(p.find("triggers.bin")!=std::string::npos||p.find("dialogs.bin")!=std::string::npos||p.find("hints.bin")!=std::string::npos))pc_text(f->d);
   {const size_t k=p.find("/ui/pvr/");if(k!=std::string::npos&&f->d.size()>52){uint32_t H[5];memcpy(H,f->d.data(),20);const uint32_t t=H[4]&255,n=t==0x19?H[1]*H[2]/2:t==0x18?H[1]*H[2]/4:H[1]*H[2]*2;if(f->d.size()>=52+(size_t)n)skin_seen(atoi(p.c_str()+k+8),&f->d[52],n);}}
   f->ui=p.find("wiiuielements.bin")!=std::string::npos;
