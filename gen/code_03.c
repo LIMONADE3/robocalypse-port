@@ -6359,8 +6359,7 @@ if(Z){goto L_14b78;}
 goto L_14db8;
 }
 void f_14ac0(CPU*c){o_14ac0(c);}
-void o_14e68(CPU*);
-void g_14e68(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
+void f_14e68(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 {uint32_t t=r[13]-20;W32(t+0,r[4]);W32(t+4,r[5]);W32(t+8,r[6]);W32(t+12,r[7]);W32(t+16,r[14]);r[13]-=20;}
 r[7]=r[13]+0xcu;
 {uint32_t t=r[13]-12;W32(t+0,r[8]);W32(t+4,r[10]);W32(t+8,r[11]);r[13]-=12;}
@@ -6561,7 +6560,6 @@ r[1]=R32(r[5]+0xcu);
 W16(r[5]+0x8u,r[0]);
 goto L_1506c;
 }
-void f_14e68(CPU*c){o_14e68(c);}
 void f_151ac(CPU*c){uint32_t*r=c->r;int N=0,Z=0,C=0,V=0;(void)r;(void)N;(void)Z;(void)C;(void)V;
 r[2]=R8(r[0]+0x4u);
 r[3]=0xee964u;

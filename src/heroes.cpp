@@ -89,6 +89,3 @@ extern "C" void g_1b2fc(CPU*);OVERRIDE(1b2fc){const uint32_t a=A0,map=A1,what=A2
   for(uint32_t f=R32(a+0xc38);f!=R32(a+0xc3c);f+=296)if(call(c,0x14910,{f,what})){call(c,0x1cef0,{R32(a+8),f});call(c,0x11230,{R32(a+4),f});call(c,0x17104,{R32(a+12),f});call(c,0x14a5c,{f,map});}
   A0=a;A1=map;A2=what;A3=by;g_1b2fc(c);}   // nothing of that kind is near any more, so it puts the new one down
 extern "C" void g_14ac0(CPU*);OVERRIDE(14ac0){const uint32_t f=A0,k=R32(f);if((k==3||k==4)&&R32(f+4)>598){const uint32_t b=A1,d=A2,p=A3;if(person(c,p))W32(f+4,598);A0=f;A1=b;A2=d;A3=p;}g_14ac0(c);}
-#ifdef ROBO_TEST
-extern "C" void g_14e68(CPU*);OVERRIDE(14e68){if(getenv("FLAGLOG"))logf_("FLAG type %d",(int)A1);g_14e68(c);}
-#endif
