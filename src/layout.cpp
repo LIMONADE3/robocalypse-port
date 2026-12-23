@@ -74,7 +74,7 @@ OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up
       if(g_pc&&w->name=="FlagButtons"){x1=320-(int)lrintf((320-x1)*FLAGS);x2=320-(int)lrintf((320-x2)*FLAGS);y1=320-(int)lrintf((320-y1)*FLAGS);y2=320-(int)lrintf((320-y2)*FLAGS);} // action, defend, clear: smaller
 
       // the heroes: smaller, side by side right above the map. Each has a place of 72 rows with the picture and two bars below it
-      if(g_pc&&w->name=="MissionMap"&&x1<4&&(x2-x1==60||x2-x1==40)&&y1>=32&&y2<=32+3*72+16){const int n=std::min(2,(y1-32)/72+((y1-32)%72<14&&x2-x1==40?-1:0));const float k=HEROES;const int low=fh-panelSize()-3,left=2+(int)lrintf(n*62*k)-(x2-x1==40?(int)lrintf(5*k):0);
+      if(g_pc&&w->name=="MissionMap"&&x1<4&&(x2-x1==60||x2-x1==40)&&y1>=32&&y2<=32+3*72+16){const int n=std::min(2,(y1-32)/72+((y1-32)%72<14&&x2-x1==40?-1:0));const float k=HEROES;const int low=fh-(int)ceilf(154*g_panel)-3,left=2+(int)lrintf(n*62*k)-(x2-x1==40?(int)lrintf(5*k):0);
         x2=left+(int)lrintf((x2+16)*k);x1=left+(int)lrintf((x1+16)*k);y1=low-(int)lrintf((102+72*n-y1)*k);y2=low-(int)lrintf((102+72*n-y2)*k);if(!up){int t=(g_lw-(g_lh-hud()))/2;x1+=t;x2+=t;y1-=t;y2-=t;}W32(o,x1);W32(o+4,y1);W32(o+8,x2);W32(o+12,y2);return;}
       if(g_pc&&!outside&&up){mt=panelSize();ey-=2*mt;}                                       // keep buttons clear of the corner panels
       if(g_pc&&buildMenu(w->name)&&x2-x1!=72){bool side=x1==256;float k=side?FLAGS:ICONS,from=side?320.f:256.f,to=side?320.f:320-64*FLAGS-26;   /* the third column reached under Build (Pyro could not be built) */auto X=[&](int x){return (int)lrintf(to-(from-x)*k);};auto Y=[&](int y){return (int)lrintf(320-(320-y)*k);};
@@ -213,7 +213,7 @@ static const float HEAD=80;static bool headed(){return g_pc;}
 static Place place(int which){uint32_t p=mission()+(which==0?0x2f0c:which==1?0x5d30:0x108);Place r;r.nx=(float)S32(p+16);r.ny=(float)S32(p+20);r.w=S32(p+24)-r.nx;r.h=S32(p+28)-r.ny;r.s=g_panel;r.x=r.y=0;r.cut=0;
   if(which==2){r.s=landscape_&&g_lh>=560?1.25f:1.f;r.x=(g_lw-r.w*r.s)/2;r.y=(g_lh-r.h*r.s)/2;}                            // pause: middle
   else if(landscape_){if(which==0){r.x=g_lw-r.w*r.s+TOP*r.s;r.y=g_lh-r.h*r.s;}}                                              // held sideways: "x = g_lw" is the top edge, "y = 0" the left
-  else if(which==0)r.x=g_lw-r.w*r.s;else r.y=g_lh-r.h*r.s;
+  else if(which==0)r.x=g_lw-r.w*r.s;else r.y=g_lh-(g_pc?154:r.h)*r.s;
   if(which==0)r.cut=unitHeight()*r.s;
   if(which==2&&headed()){const float d=HEAD*r.s/2;if(landscape_)r.x-=d;else r.y+=d;}
   return r;}
