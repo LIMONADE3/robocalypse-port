@@ -6,7 +6,7 @@
 namespace match{
 enum Role{NONE,HOST,CLIENT};
 struct Found{std::string name;int players,room,map;bool playing;uint32_t ip;uint16_t port;uint64_t seen;};
-struct Lobby{int map=1;int gen=2;int ai=1;uint32_t seed=1;NewSlot s[MAXP];int mine=0;};
+struct Lobby{int map=1;int gen=4;int ai=1;uint32_t seed=1;NewSlot s[MAXP];int mine=0;};
 Role role();const Lobby&lobby();const std::vector<Found>&found();
 std::string notice();                                   // why we are back where we are, empty = nothing to say
 void clear_notice();
