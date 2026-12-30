@@ -100,6 +100,9 @@ OVERRIDE(bcf4c){uint32_t o=A0,r=A1,f=A3;bool up=(R32(c->r[13])&255)!=0;int cw=up
   W32(o,x1+g_lw/2);W32(o+4,y1+g_lh/2);W32(o+8,x2+g_lw/2);W32(o+12,y2+g_lh/2);}
 // ---- battlefield. Its panel rectangle is in upright-phone space; contents are drawn upright and then turned about the
 // rectangle's centre. That only lines up when the rectangle is square, so in landscape draw with the turned rectangle.
+// A computer's screen is never turned, whatever "Lock orientation" says (locked, the game would also not lay its screens out for a new window size)
+extern "C" void g_e99c0(CPU*);OVERRIDE(e99c0){if(g_pc)A0=1;else g_e99c0(c);}
+extern "C" void g_e9994(CPU*);OVERRIDE(e9994){if(g_pc)A0=R8(A0+4);else g_e9994(c);}
 static bool landscape_=true;static int orient_=0;static bool landscape(CPU*c){int o=(int)call(c,0xe99c0,{0x112218});orient_=o;return landscape_=o<2;}
 static void turned(uint32_t p,int*r){int w=r[2]-r[0],h=r[3]-r[1],cx2=r[0]+r[2],cy2=r[1]+r[3];W32(p,(cx2-h)/2);W32(p+4,(cy2-w)/2);W32(p+8,(cx2-h)/2+h);W32(p+12,(cy2-w)/2+w);}
 extern "C" void g_71f00(CPU*);

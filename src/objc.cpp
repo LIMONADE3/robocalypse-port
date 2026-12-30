@@ -136,6 +136,8 @@ extern bool g_active;static bool was=true;
 void app_orient(CPU*c,int o){msg(c,rootvc,"shouldAutorotateToInterfaceOrientation:",{(uint32_t)o});}
 // rotation the game is really drawing in (it can be locked in Options): 3 portrait, 2 upside down, 1/0 landscape
 void layout_resized(uint32_t facade,uint32_t ow,uint32_t oh);void app_resized(int ow,int oh){layout_resized(R32(view_+64),ow,oh);}
+// the game lays its screens out as after a turn, without one
+void app_afresh(CPU*c){call(c,0xe9a00,{0x112218});}
 int app_orientation(CPU*c){return (int)call(c,0xe99c0,{0x112218});}
 H(h_UIApplicationMain);
 void app_main(CPU*c){h_UIApplicationMain(c);}
