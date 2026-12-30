@@ -63,7 +63,7 @@ Install the APK, import the .ipa and music.pak on the first screen, tap Play.
 
 ## The two leaders
 There are no squads any more (in the campaign neither). "Near" is one and a half times the reach of Warlord's Demoralize, for Payne three times.
-All six heroes have twice the health of the original, do twice the damage and attack twice as often. Pyro's flames also burn the robots around the one they hit, and Viper's anvil hits a wider circle and can be thrown half as far again.
+All six heroes have twice the health of the original, do twice the damage and attack twice as often. Pyro's flames also burn the robots around the one they hit, but do only two thirds more damage than in the original, and Viper's anvil hits a wider circle and can be thrown half as far again.
 
 | Button | What it does |
 |---|---|

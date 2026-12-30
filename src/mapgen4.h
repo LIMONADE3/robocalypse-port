@@ -149,17 +149,23 @@ struct Weave{static const int TRY=12,BARE=400000;const Src&s;const Things&t;int 
       std::stable_sort(cs.begin(),cs.end(),[](const C&a,const C&b){return a.v<b.v;});long long g=0;for(size_t n=0;n<cs.size()&&n<6;n++)g+=lay(x-rx,y-ry,x+rx,y+ry,cs[n].a,plain);for(int Y=std::max(0,y-1);Y<=std::min(H-1,y+1);Y++)for(int X=std::max(0,x-1);X<=std::min(W-1,x+1);X++)tried[(size_t)Y*W+X]+=g?1:2;}}};
 
 // What belongs to every base, seen from its headquarters: x away from the corner, y into the map. Both original bases have room for it
-struct Kit4{Pt bt[4]={{0,0},{0,0},{0,0},{0,0}};struct Pad{Pt p;int t;};std::vector<Pad> bp;std::vector<Pt> bg;bool ok=false;};
+struct Kit4{Pt bt[4]={{0,0},{0,0},{0,0},{0,0}};struct Pad{Pt p;int t;};std::vector<Pad> bp;std::vector<Pt> bg,tight;bool ok=false;};   // tight: the heaps again, the far ones closer to the flag, for maps with little room
 // what the original's bases own: k[0] the upper one, k[1] the lower one (turned upside down, so that both read the same), and b: the pieces of ground they
 // stand on, large enough for all of it. next: how far it is to the flags nobody holds, nearest first, and what lies around each
 struct Own4{Kit4 k[2];Base4 b;struct Next{int d,n[4];};std::vector<Next> next;};              // n: pads, turret pads, scrap, batteries
-static Own4 own4(const Src&s,const Bytes&g){Own4 r;r.b=BASE4[s.id];std::vector<Pt> z;{uint32_t o=w4(g,12);for(uint32_t i=0;i<w4(g,8);i++)z.push_back({(int)w4(g,o+12*i),(int)w4(g,o+12*i+4)});}
+// all: with the pads close to the headquarters that belong to the next flag in the original
+static Own4 own4(const Src&s,const Bytes&g,bool all=true){Own4 r;r.b=BASE4[s.id];std::vector<Pt> z;{uint32_t o=w4(g,12);for(uint32_t i=0;i<w4(g,8);i++)z.push_back({(int)w4(g,o+12*i),(int)w4(g,o+12*i+4)});}
   struct Ob{Pt p;int t;};auto list=[&](int k){std::vector<Ob> v;uint32_t o=w4(g,4*k);for(uint32_t i=0;i<w4(g,o);i++)v.push_back({{(int)w4(g,o+4+28*i),(int)w4(g,o+8+28*i)},(int)w4(g,o+12+28*i)});return v;};
   const std::vector<Ob> hqs=list(5),pads=list(9),deps=list(7);auto zone=[&](Pt c){int bd=1<<30,b=0;for(size_t i=0;i<z.size();i++){int d=dist4(z[i],c);if(d<bd){bd=d;b=(int)i;}}return b;};
+  // which of the two headquarters this lies close to, -1: neither, 2: another one of the original's
+  auto beside=[&](Pt c,int reach=21){int b=-1,bd=sq(reach)+reach+1;for(auto&h:hqs){const int d=dist4(h.p,c);if(d>=bd)continue;bd=d;b=2;for(int i=0;i<2;i++)if(h.p.x==r.b.s[i].hx&&h.p.y==r.b.s[i].hy)b=i;}return b;};
   struct Item{Pt p;int k;};std::vector<Item> it[2];                                             // k: 0 pad, 1 turret pad, 2 scrap
   for(int i=0;i<2;i++){Side4&q=r.b.s[i];auto local=[&](Pt c){return Pt{q.f?q.hx-c.x:c.x-q.hx,i?q.hy-c.y:c.y-q.hy};};bool there=false;for(auto&h:hqs)there|=h.p.x==q.hx&&h.p.y==q.hy;if(!there)return r;
     const int mine=zone({q.hx,q.hy});r.k[i].bt[1]=local(z[(size_t)mine]);auto need=[&](Pt c,int rx,int ry){q.x0=std::max(0,std::min(q.x0,c.x-rx));q.x1=std::min(s.W-1,std::max(q.x1,c.x+rx));q.y0=std::max(0,std::min(q.y0,c.y-ry));q.y1=std::min(s.H-1,std::max(q.y1,c.y+ry));};
-    need({q.hx,q.hy},6,6);need(z[(size_t)mine],4,4);for(auto&o:pads)if(zone(o.p)==mine){it[i].push_back({local(o.p),o.t?1:0});need(o.p,6,5);}for(auto&o:deps)if(!o.t&&zone(o.p)==mine){it[i].push_back({local(o.p),2});need(o.p,4,4);}
+    need({q.hx,q.hy},6,6);need(z[(size_t)mine],4,4);
+    // all the pads and all the scrap a player of the original finds beside the headquarters, also what belongs to the next flag there
+    auto half=[&](Pt c){return (q.hx<s.W/2?c.x<s.W/2:c.x>=s.W/2)||abs(c.x-q.hx)<=14;};for(auto&o:pads){const bool own=zone(o.p)==mine;if(own||(all&&beside(o.p,19)==i&&half(o.p))){it[i].push_back({local(o.p),o.t?1:0});need(o.p,own?6:4,own?5:3);}}
+    for(auto&o:deps)if(!o.t&&(zone(o.p)==mine||(beside(o.p)==i&&half(o.p)))){it[i].push_back({local(o.p),2});need(o.p,zone(o.p)==mine?4:2,zone(o.p)==mine?4:2);}
     // more of the land around it, but nothing of the other half
     const int w=std::min(30,s.W/2-1),h=std::min(24,s.H/2-1);if(q.x1-q.x0<w){if(q.x0==0)q.x1=w;else if(q.x1==s.W-1)q.x0=s.W-1-w;}if(q.y1-q.y0<h){if(q.y0==0)q.y1=h;else if(q.y1==s.H-1)q.y0=s.H-1-h;}
     std::stable_sort(it[i].begin(),it[i].end(),[](const Item&a,const Item&b){if(a.k!=b.k)return a.k<b.k;const int d=dist4(a.p,{0,0}),e=dist4(b.p,{0,0});return d!=e?d<e:a.p.y!=b.p.y?a.p.y<b.p.y:a.p.x<b.p.x;});}
@@ -176,9 +182,10 @@ static Own4 own4(const Src&s,const Bytes&g){Own4 r;r.b=BASE4[s.id];std::vector<P
   for(int i=0;i<2;i++){std::vector<int> in(81*81,-1);auto at=[&](Pt c)->size_t{return (size_t)(c.y+40)*81+(size_t)(c.x+40);};auto open=[&](Pt c){Pt e=cell(i,c);return abs(c.x)<=40&&abs(c.y)<=40&&s.in(e.x,e.y)&&!s.blk[(size_t)e.y*s.W+e.x];};size_t far=0;
     for(int sy=-5;sy<=5;sy++)for(int sx=-5;sx<=5;sx++){if(std::max(abs(sx),abs(sy))<4||in[at({sx,sy})]>=0||!open({sx,sy}))continue;std::vector<Pt> v{{sx,sy}};std::vector<int> m(81*81,-1);m[at(v[0])]=0;for(size_t a=0;a<v.size();a++)for(int d=0;d<4;d++){Pt c{v[a].x+D4[2*d],v[a].y+D4[2*d+1]};if(!open(c)||m[at(c)]>=0)continue;m[at(c)]=m[at(v[a])]+1;v.push_back(c);}if(v.size()>far){far=v.size();in=m;}}
     for(int j=0;j<2;j++){int bd=1<<30;Pt o{0,0};for(int gap=0;gap<2;gap++)for(int y=-16;y<=16;y++)for(int x=-16;x<=16;x++){Pt c{x,y};if(in[at(c)]<0)continue;const int d=in[at(c)]*4+dist4(c,{j?-1:5,5})/3+(gap?0:10);if(d<bd&&free(i,c,1,1,gap)){bd=d;o=c;}}if(bd==1<<30)return r;r.k[i].bt[2+j]=o;}for(auto&o:it[i])if(o.k<2)r.k[i].bp.push_back({o.p,o.k});else r.k[i].bg.push_back(o.p);}
+  for(int i=0;i<2;i++){auto&k=r.k[i];const Pt f=k.bt[1];const size_t n=it[i].size();for(Pt e:k.bg){Pt o=e;if(dist4(e,f)>sq(12)){const int d=dist4(e,f);int l=0;while(l*l<d)l++;const Pt wish{f.x+(e.x-f.x)*11/l,f.y+(e.y-f.y)*11/l};Pt c;if(near(i,wish,1,1,c)&&dist4(c,f)<d)o=c;}k.tight.push_back(o);it[i].push_back({o,2});}it[i].resize(n);}
   // the walk to the other flags
   {const Side4&q=r.b.s[0];std::vector<int> ds((size_t)s.W*s.H,-1),qu;Pt st=cell(0,r.k[0].bt[2]);qu.push_back(st.y*s.W+st.x);ds[(size_t)qu[0]]=0;for(size_t i=0;i<qu.size();i++){int x=qu[i]%s.W,y=qu[i]/s.W;for(int k=0;k<4;k++){int X=x+D4[2*k],Y=y+D4[2*k+1];if(!s.in(X,Y)||ds[(size_t)Y*s.W+X]>=0||s.blk[(size_t)Y*s.W+X])continue;ds[(size_t)Y*s.W+X]=ds[(size_t)qu[i]]+1;qu.push_back(Y*s.W+X);}}(void)q;
-    for(size_t i=0;i<z.size();i++){bool home=false;for(auto&h:hqs)home|=zone(h.p)==(int)i;const int d=ds[(size_t)z[i].y*s.W+z[i].x];if(home||d<0)continue;Own4::Next n{d,{0,0,0,0}};for(auto&o:pads)if(zone(o.p)==(int)i)n.n[o.t?1:0]++;for(auto&o:deps)if(zone(o.p)==(int)i)n.n[o.t?3:2]++;r.next.push_back(n);}
+    for(size_t i=0;i<z.size();i++){bool home=false;for(auto&h:hqs)home|=zone(h.p)==(int)i;const int d=ds[(size_t)z[i].y*s.W+z[i].x];if(home||d<0)continue;Own4::Next n{d,{0,0,0,0}};for(auto&o:pads)if(zone(o.p)==(int)i&&(!all||beside(o.p,19)<0))n.n[o.t?1:0]++;for(auto&o:deps)if(zone(o.p)==(int)i&&(o.t||beside(o.p)<0))n.n[o.t?3:2]++;r.next.push_back(n);}
     std::stable_sort(r.next.begin(),r.next.end(),[](const Own4::Next&a,const Own4::Next&b){return a.d<b.d;});}
   r.k[0].ok=r.k[1].ok=true;return r;}
 
@@ -195,7 +202,7 @@ struct Spot4{int low=0,f=0;Pt hq{0,0};bool lone=false;Pt at(Pt d)const{return{f?
 #define SAY(...) (void)0
 #endif
 static bool mapgen4(int id,uint32_t seed,int players,int tries,const std::function<bool(const std::string&,Bytes&)>&rd,GenMap&out){
-  Src s;Files F;if(!loadsrc(id,rd,s,F))return false;s.solo=true;const Bytes&g=F.g;const int SW=s.W,SH=s.H,tier=maptier(players),B=mapspots(players,4),N=4*B;const Things things(s);const Own4 own0=own4(s,g);const Base4&BS=own0.b;
+  Src s;Files F;if(!loadsrc(id,rd,s,F))return false;s.solo=true;const Bytes&g=F.g;const int SW=s.W,SH=s.H,tier=maptier(players),B=mapspots(players,4),N=4*B;const Things things(s);const Own4 own1=own4(s,g,false),wide=own4(s,g),own0=wide.k[0].ok?wide:own1;const Base4&BS=own0.b;
 #ifdef ROBO_TEST
   if(getenv("KIT"))for(int i=0;i<2;i++){const Kit4&k=own0.k[i];const Side4&q=BS.s[i];fprintf(stderr,"kit %d.%d ok %d room %d..%d %d..%d flag %d,%d units %d,%d %d,%d pads",id,i,k.ok,q.x0,q.x1,q.y0,q.y1,k.bt[1].x,k.bt[1].y,k.bt[2].x,k.bt[2].y,k.bt[3].x,k.bt[3].y);for(auto&e:k.bp)fprintf(stderr," %d,%d%s",e.p.x,e.p.y,e.t?"T":"");fprintf(stderr," scrap");for(Pt e:k.bg)fprintf(stderr," %d,%d",e.x,e.y);fprintf(stderr,"\n");if(i)for(auto&n:own0.next)fprintf(stderr,"  %d: %d %d %d %d",n.d,n.n[0],n.n[1],n.n[2],n.n[3]);if(i)fprintf(stderr,"\n");}
 #endif
@@ -206,7 +213,7 @@ static bool mapgen4(int id,uint32_t seed,int players,int tries,const std::functi
   FW=(std::max(FW,SW)+7)/8*8;FH=(std::max(FH,SH)+3)/4*4;
   std::vector<int> sect(8);for(int i=0;i<8;i++)sect[i]=(int)w4(g,4*(5+i));
   const int most=std::min(tries,4);const int FW0=FW,FH0=FH;struct Try{GenMap m;int score=-1000000;bool good=false;};std::vector<Try> tr((size_t)most);
-  auto attempt=[&](int att){int FW=FW0,FH=FH0;Own4 own=own0;if(att>1){FW=(FW0*(att>2?126:113)/100+7)/8*8;FH=(FH0*(att>2?126:113)/100+3)/4*4;}/* too crowded: more land */Gen G(s,seed*2654435761u+0x9e37u*(uint32_t)(att+1)+(uint32_t)id*7919u+(uint32_t)tier*104729u,FW,FH);Rng&r=G.r;for(int i=0;i<8;i++)r.next();
+  std::function<bool(int,int)> one=[&](int att,int drop)->bool{int FW=FW0,FH=FH0;Own4 own=drop&&own1.k[0].ok?own1:own0;for(auto&k:own.k){if(drop)k.bg=k.tight;if(drop>1)k.bg.resize(std::max((size_t)1,k.bg.size()-std::min(k.bg.size(),(size_t)drop-1)));}if(att>1){FW=(FW0*(att>2?126:113)/100+7)/8*8;FH=(FH0*(att>2?126:113)/100+3)/4*4;}/* too crowded: more land */Gen G(s,seed*2654435761u+0x9e37u*(uint32_t)(att+1)+(uint32_t)id*7919u+(uint32_t)tier*104729u,FW,FH);Rng&r=G.r;for(int i=0;i<8;i++)r.next();
     // 1. the bases, clockwise from the upper left corner
     std::vector<Spot4> spot((size_t)N);{const int gx=FW-2*wt-(B-1)*(wt+rw),gy=FH-ht-hb-(B-1)*(ht+tw);
       for(int e=0;e<4;e++)for(int j=0;j<B;j++){Spot4&o=spot[(size_t)(e*B+j)];const bool side=e&1;const int i=e<2?j:B-j;                    // i: from the left or from above, 0 or B: a corner
@@ -268,7 +275,8 @@ static bool mapgen4(int id,uint32_t seed,int players,int tries,const std::functi
     std::vector<Pt> flags,bf;for(int p=0;p<N;p++)bf.push_back(spot[(size_t)p].at(kitof(p).bt[1]));
     // bases too close to each other: a site that would fall to a neighbour's flag is left out everywhere, and a neighbour's site in sight of one
     // headquarters but not of the others is not fair either. Both count against this try, so that one with more land wins
-    int odd=0;for(size_t i=own.k[0].bp.size();i--;){bool lost=false;for(int p=0;p<N&&!lost;p++)if(i<kitof(p).bp.size()){const Pt e=spot[(size_t)p].at(kitof(p).bp[i].p);for(int q=0;q<N;q++)lost|=q!=p&&dist4(e,bf[(size_t)q])<=dist4(e,bf[(size_t)p])+6;}if(lost){odd+=4;for(int k=0;k<2;k++)if(i<own.k[k].bp.size())own.k[k].bp.erase(own.k[k].bp.begin()+(long)i);}}
+    int odd=drop>1?drop*2:0;for(size_t i=own.k[0].bp.size();i--;){bool lost=false;for(int p=0;p<N&&!lost;p++)if(i<kitof(p).bp.size()){const Pt e=spot[(size_t)p].at(kitof(p).bp[i].p);for(int q=0;q<N;q++)lost|=q!=p&&dist4(e,bf[(size_t)q])<=dist4(e,bf[(size_t)p])+6;}if(lost){odd+=4;for(int k=0;k<2;k++)if(i<own.k[k].bp.size())own.k[k].bp.erase(own.k[k].bp.begin()+(long)i);}}
+    for(size_t i=own.k[0].bg.size();i--;){bool lost=false;for(int p=0;p<N&&!lost;p++)if(i<kitof(p).bg.size()){const Pt e=spot[(size_t)p].at(kitof(p).bg[i]);for(int q=0;q<N;q++)lost|=q!=p&&dist4(e,bf[(size_t)q])<=dist4(e,bf[(size_t)p])+6;}if(lost){odd+=2;for(int k=0;k<2;k++)if(i<own.k[k].bg.size())own.k[k].bg.erase(own.k[k].bg.begin()+(long)i);}}
     {int a=1<<30,b=0;for(int p=0;p<N;p++){int n=0;for(int q=0;q<N;q++)if(q!=p)for(auto&e:kitof(q).bp)n+=dist4(spot[(size_t)q].at(e.p),spot[(size_t)p].hq)<sq(20);a=std::min(a,n);b=std::max(b,n);}odd+=(b-a)*4;}
     // it must not take anything that belongs to a base
     auto foreign=[&](Pt f,int clear=19){for(int p=0;p<N;p++){auto&o=spot[(size_t)p];const Kit4&k=kitof(p);const Pt h=bf[(size_t)p];if(dist4(f,o.hq)<sq(clear)||dist4(f,h)<sq(12))return false;for(auto&e:k.bp)if(dist4(o.at(e.p),f)<=dist4(o.at(e.p),h)+6)return false;for(Pt e:k.bg)if(dist4(o.at(e),f)<=dist4(o.at(e),h)+6)return false;}return true;};
@@ -307,7 +315,7 @@ static bool mapgen4(int id,uint32_t seed,int players,int tries,const std::functi
       // the middle is worth fighting for: two batteries, scrap and sites for turrets
       if(ok){static const int M[3][4]={{0,2,3,2},{0,1,2,2},{0,1,1,1}};bool fine=false;const auto u1=used;const size_t a=pads.size(),b=deps.size();for(int j=0;j<3&&!fine;j++){used=u1;pads.resize(a);deps.resize(b);fine=furnish(0,M[j]);}if(!fine){ban.push_back(flags[0]);ok=false;}}
       done=ok;}
-    if(!done){WHY1("no room for the flags");return;}per++;
+    if(!done){WHY1("no room for the flags");return false;}per++;
     // something to pick up: for every base two on its own side, for everybody a bomb and a repair kit in the middle
     {for(int k=0;k<2;k++){Pt o;if(put(0,1,1,8,32,o))picks.push_back({P(o),k?2:0});}
       for(int k=0;k<2;k++)for(int p=0;p<N;p++){Pt o{0,0};int bd=1<<30;const int goal=k?deep*3/4:30;for(int y=3;y<FH-3;y++)for(int x=3;x<FW-3;x++){const size_t i=(size_t)y*FW+x;if(side[i]!=p||lead[i]<4)continue;const Pt c{x,y};const int d=way[(size_t)p][i];const int v=abs(d-goal)*3-(kind(c)&32?40:0)+(int)((uint32_t)(x*104729+y*7919+(int)seed)*2654435761u>>27);if(v>=bd||d<18||dist4(c,spot[(size_t)p].hq)<196||!free(c,1,1,0))continue;bool far=true;for(auto&e:picks)far&=dist4({e.p.x,e.p.y},c)>=100;if(!far)continue;bd=v;o=c;}
@@ -321,7 +329,9 @@ static bool mapgen4(int id,uint32_t seed,int players,int tries,const std::functi
     GenMap&m=tr[(size_t)att].m;tr[(size_t)att].score=score;m.w=FW;m.h=FH;m.score=score;auto&q=m.plan;q.W=FW;q.H=FH;q.B=B;for(Pt f:flags)q.flags.push_back(P(f));q.pads=pads;q.deps=deps;q.picks=picks;
     for(int p=0;p<N;p++){auto&o=spot[(size_t)p];const Kit4&k=kitof(p);GenMap::Plan::Seat t;for(int i=0;i<4;i++)t.bt[i]=P(o.at(k.bt[i]));for(auto&e:k.bp)t.bp.push_back({P(o.at(e.p)),e.t});for(Pt e:k.bg)t.bg.push_back(P(o.at(e)));q.seats.push_back(t);m.start[p]=t.bt[0];}
     m.places=N;uint32_t lim=w4(g,4*12);q.limits.assign(g.begin()+lim,g.begin()+lim+144);
-    paint(s,F,G.q,FW,FH,false,blk,m);tr[(size_t)att].good=bad==0&&!odd&&per>1&&((cuts<8+FW*FH/1500&&hi-lo<=12&&nhi-nlo<=6)||(att>0&&hi-lo<=18&&nhi-nlo<=8));};
+    paint(s,F,G.q,FW,FH,false,blk,m);tr[(size_t)att].good=bad==0&&!odd&&per>1&&((cuts<8+FW*FH/1500&&hi-lo<=12&&nhi-nlo<=6)||(att>0&&hi-lo<=18&&nhi-nlo<=8));return true;};
+  // no room for the flags nobody holds: once more without the pads of the next flag and with the far heaps closer to the base, and if need be without the farthest
+  auto attempt=[&](int att){for(int drop=0;drop<4&&!one(att,drop)&&drop<(int)own0.k[0].bg.size();drop++){}};
   // the first one is good more often than not. If not, the others are made side by side, and the choice is the same as one after the other
   attempt(0);if(!tr[0].good){std::vector<std::thread> th;for(int i=1;i<most;i++)th.emplace_back(attempt,i);for(auto&x:th)x.join();}
   int b=-1;for(int i=0;i<most;i++){if(tr[(size_t)i].score>(b<0?-1000000:tr[(size_t)b].score))b=i;if(tr[(size_t)i].good)break;}if(b<0)return false;out=std::move(tr[(size_t)b].m);return true;}

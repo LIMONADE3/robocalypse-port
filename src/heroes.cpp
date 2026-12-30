@@ -75,12 +75,16 @@ void hero_texts(const std::string&path,std::vector<uint8_t>&b){static const stru
       if(is.size()<=was.size()){size_t e=i/4+was.size();while(e*4+3<b.size()&&(b[e*4]>=32||b[e*4]==10)&&!b[e*4+1]&&!b[e*4+2])e++;std::string rest;for(size_t q=i/4+was.size();q<e;q++)rest+=(char)b[q*4];std::string all=is+rest;all.resize(e-i/4,' ');for(size_t q=0;q<all.size();q++)b[i+4*q]=(uint8_t)all[q];}
       if(hero)break;}}}
 // Heroes hold out twice as long, hit twice as hard and twice as often as in the original; Pyro's flames and Viper's anvil reach more
-// robots, and she throws the anvil half as far again. Every number is only changed where the original one is found.
+// robots (his flames would be too strong with all of that: they hit two thirds harder, not twice as hard), and she throws the anvil half as far again. Every number is only changed where the original one is found.
 void hero_balance(const std::string&path,std::vector<uint8_t>&b){auto is=[&](const char*f){const size_t n=strlen(f);return path.size()>=n&&path.compare(path.size()-n,n,f)==0;};
   auto rd=[&](size_t o){int v=0;if(o+4<=b.size())memcpy(&v,&b[o],4);return v;};auto wr=[&](size_t o,int v){if(o+4<=b.size())memcpy(&b[o],&v,4);};
   if(is("/db/heroes.bin")){static const struct{int at,hp;}H[]={{4,42},{1240,26},{1968,32},{2696,23},{3408,27},{4128,40}};for(auto&h:H)if(rd(h.at)==h.hp)for(int l=0;l<10;l++)wr(h.at+28*l,rd(h.at+28*l)*2);}
-  else if(is("/db/weapons.bin")){static const struct{int at,hit,wait,area,wide;}W[]={{600,10,12288,0,0},{988,10,8192,0,0},{1252,6,4096,0,0},{1648,11,20480,0,0},{1940,16,16384,0,0},{3380,8,16384,0,0},{3888,11,12288,0,0},{4320,16,12288,0,0},{4732,10,16384,40,40},{5188,12,8192,2,60},{5424,16,8192,60,100},{5716,13,12288,0,0},{6116,11,12288,0,0},{6548,17,12288,0,0},{6792,18,8192,0,0}};
-    for(auto&w:W)if(rd(w.at)==w.hit&&rd(w.at+16)==w.wait&&rd(w.at+8)==w.area){wr(w.at,w.hit*2);wr(w.at+16,w.wait/2);wr(w.at+8,w.wide);}else logf_("weapon at %d is not the usual one",w.at);
+  else if(is("/db/weapons.bin")){static const struct{int at,hit,wait,area,wide,much;}W[]={{600,10,12288,0,0},{988,10,8192,0,0},{1252,6,4096,0,0},{1648,11,20480,0,0},{1940,16,16384,0,0},{3380,8,16384,0,0},{3888,11,12288,0,0},{4320,16,12288,0,0},{4732,10,16384,40,40},{5188,12,8192,2,50,20},{5424,16,8192,60,85,27},{5716,13,12288,0,0},{6116,11,12288,0,0},{6548,17,12288,0,0},{6792,18,8192,0,0}};
+    for(auto&w:W)if(rd(w.at)==w.hit&&rd(w.at+16)==w.wait&&rd(w.at+8)==w.area){int much=w.much?w.much:w.hit*2,wide=w.wide;
+#ifdef ROBO_TEST
+      if(getenv("OLDPYRO")&&w.much){much=w.hit*2;wide=w.at==5188?60:100;}
+#endif
+      wr(w.at,much);wr(w.at+16,w.wait/2);wr(w.at+8,wide);}else logf_("weapon at %d is not the usual one",w.at);
     if(rd(3056)==63&&rd(3056+8)==65)wr(3056+8,100);}
   else if(is("/db/rpgconsts.bin"))for(int l=0;l<10;l++)if(rd(0x158+8*l)==10)wr(0x158+8*l,15);}
 

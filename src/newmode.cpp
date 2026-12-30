@@ -286,8 +286,14 @@ static void hold(CPU*c,uint32_t pos,const uint32_t*hs,int n,int first=0,int how=
     // the usual order turns into an attack when an enemy is near the spot: a medic is only ever told to walk
     if(!medic&&how==GO){call(c,0x368fc,{u,1});calm(c,hs[i],u,at);}if(medic||how!=GO_ATTACK)walk(c,u,at,w);else send(hs[i],at);}}
 // the game tells a robot that it sees an enemy, and that somebody shoots at it
-extern "C" void g_e4d4(CPU*);OVERRIDE(e4d4){if(quiet(c,R32(A0+0x18))){A0=1;return;}g_e4d4(c);}
-extern "C" void g_e4f8(CPU*);OVERRIDE(e4f8){if(quiet(c,R32(A0+0x18))){A0=1;return;}g_e4f8(c);}
+// A medic does not listen: it would leave the wounded and go for the enemy itself
+static bool deaf(CPU*c,uint32_t u){
+#ifdef ROBO_TEST
+  if(getenv("OLDMED"))return quiet(c,u);
+#endif
+  return unit_class(u)==2||quiet(c,u);}
+extern "C" void g_e4d4(CPU*);OVERRIDE(e4d4){const uint32_t a=A0,b=A1,d=A2;if(deaf(c,R32(a+0x18))){A0=1;return;}A0=a;A1=b;A2=d;g_e4d4(c);}
+extern "C" void g_e4f8(CPU*);OVERRIDE(e4f8){const uint32_t a=A0,b=A1,d=A2;if(deaf(c,R32(a+0x18))){A0=1;return;}A0=a;A1=b;A2=d;g_e4f8(c);}
 // robots under command look for a target now and then: not the medics
 HOOK(e624,e630){return true;}   // they had no eye for heroes
 HOOK(e5c4,e5bc){
@@ -354,8 +360,18 @@ static void amove_probe(CPU*c){static const char*on=getenv("UNITLOG");const uint
     if(T&&b&&T!=b->t){int d=-1;bool hs=false;for(auto&f:v)if(f.t==T){d=std::max(abs(f.x-px),abs(f.y-py));hs=f.house;}const int rg=(int)call(c,0x50e20,{R32(u+0x2c)});static std::map<uint32_t,int> cn;int&k=cn[h.h];if((d>rg||hs)&&bd<=d-3){k+=4;if(k==32)logf_("CHASE %x at %d,%d range %d after %x %s dist %d, but %x%s at %d",u&0xfffff,px,py,rg,T&0xfffff,hs?"house":"robot",d,b->t&0xfffff,unit_kind(c,b->t-0xc)?" hero":"",bd);}else k=0;}
     St&s=st[h.h];if(b&&bd<=6&&!T){if(s.foe!=b->t){s.foe=b->t;s.near=0;s.said=false;}s.near+=4;if(s.near>=60&&!s.said){s.said=true;logf_("PASSES %x%s at %d,%d by %x%s at %d,%d dist %d; h.foe %x skip %x there %d still %d stack %d stun %d %d job %x",u&0xfffff,unit_kind(c,u)?" HERO":"",px,py,b->t&0xfffff,unit_kind(c,b->t-0xc)?" hero":"",b->x,b->y,bd,h.foe&0xfffff,h.skip&0xfffff,h.there,h.still*10+(int)call(c,0x50e20,{R32(u+0x2c)}),(int)(R32(R32(u+0x24)+0x24)-R32(R32(u+0x24)+0x20))/4,(int)R32(R32(u+0x2c)+0xb4),(int)R32(R32(u+0x2c)+0xc8),unit_job(u));}}else{s.near=0;s.said=false;}}}
 #endif
+#ifdef ROBO_TEST
+// does any medic of anybody go for an enemy?
+static void medic_probe(CPU*c){static const char*on=getenv("UNITLOG");const uint32_t w=cmd_world();if(!on||!w||ticks%5)return;static std::map<uint32_t,uint32_t> was;static int n=0,seen=0;seen=0;for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(unit_class(u)!=2)continue;seen++;const uint32_t T=at_foe(u);if(T!=was[u]&&T){bool foe=false;for(auto&f:foes(c,R32(u+780),w))foe|=f.t==T;if(foe){n++;logf_("MEDICFIGHT %d: %x of player %d job %x after %x",n,u&0xfffff,(int)(int16_t)R16(R32(u+780)+0x178),unit_job(u),T&0xfffff);}}was[u]=T;}if(ticks%900==0)logf_("MEDICS %d alive, %d attacks so far",seen,n);}
+#endif
+#ifdef ROBO_TEST
+// what one flame of a Pyro takes from whom
+static void pyro_probe(CPU*c){static const char*on=getenv("UNITLOG");const uint32_t w=cmd_world();if(!on||!w)return;static std::map<uint32_t,int> hp;static std::map<int,int> hist;static int shots=0,hits=0,sum=0,heals=0;std::map<uint32_t,int> nw;std::vector<std::array<int,3>> py;struct D{int x,y,o,d;};std::vector<D> drop;for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){const int h=(int)R32(R32(u+0x2c)+0xc),x=(int)R32(u+0x58),y=(int)R32(u+0x5c),o=(int16_t)R16(R32(u+780)+0x178);nw[u]=h;auto i=hp.find(u);if(i!=hp.end()&&i->second-h>=10)drop.push_back({x,y,o,i->second-h});if(i!=hp.end()&&h>i->second&&i->second>0)heals++;if(unit_kind(c,u)==5&&at_foe(u))py.push_back({x,y,o});}
+  if(ticks%900==0)logf_("HEALED %d times",heals);hp.swap(nw);for(auto&p:py){int n=0;for(auto&d:drop)if(d.o!=p[2]&&abs(d.x-p[0])<170&&abs(d.y-p[1])<170){n++;hist[d.d]++;sum+=d.d;}if(n){shots++;hits+=n;}}if(ticks%900==0&&shots){std::string q;for(auto&e:hist)q+=" "+std::to_string(e.first)+"x"+std::to_string(e.second);logf_("PYRO %d flames hit %d robots, %d damage:%s",shots,hits,sum,q.c_str());}}
+#endif
 static void held_tick(CPU*c){
 #ifdef ROBO_TEST
+  pyro_probe(c);medic_probe(c);
   foe_probe(c);amove_probe(c);
 #endif
   static uint32_t n=0;n=g_new.on?ticks:n+1;if(held.empty()||n%8||!cmd_world())return;const uint32_t w=cmd_world();std::map<uint32_t,std::vector<Foe>> all;for(size_t i=0;i<held.size();){Held&h=held[i];uint32_t u=unit_of(c,h.h);if(!u||(h.job?!(h.fight||h.quiet)||unit_job(u)!=h.job:unit_job(u)!=JOB_HELD)){held.erase(held.begin()+(long)i);continue;}   // gone, or in Sergeant Payne's group now
