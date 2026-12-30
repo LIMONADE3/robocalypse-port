@@ -20,7 +20,7 @@ PC controls in a mission:
 |---|---|
 | W A S D or arrow keys | move the camera |
 | drag with the middle mouse button | move the camera |
-| Q (or the red "attack" button), then click | attack move: the selected robots and heroes walk there and fight every enemy robot and building on the way. Right click or Escape calls it off |
+| Q (or the red "attack" button), then click | attack move: the selected robots and heroes walk there and fight every enemy robot, hero and building on the way, whoever is in range or nearest first. Right click or Escape calls it off |
 | ~ | select all fighting robots and heroes |
 | drag a box with the left mouse button | choose your fighting robots and heroes inside it (builders are left out); they get a green ring on the ground. The X at the right edge or Escape lets them go |
 | click one of your robots or heroes | choose just that one, also in front of a building; its card with its health shows at the top right. The left button never sends anybody anywhere |
@@ -31,7 +31,7 @@ PC controls in a mission:
 | F11 (or Alt+Enter) | full screen. It stays an ordinary window, so that Discord and the like can share it |
 | F3 | show how many pictures a second the game makes |
 | (fast monitors) | the camera moves at the monitor's refresh rate, the battle itself stays at 60 |
-| Z, X, C | nothing chosen: Action (attack) flag, Defend flag, then click where; clear flags. A new flag close to an old one takes its place, and flags stay until you clear them or place more than four |
+| Z, X, C | nothing chosen: Action (attack) flag, Defend flag, then click where; clear all flags, Defend flags too. Pressing the other key first switches, and both keys work while a building is open. An Action flag calls three quarters of all your soldiers, the nearest first (half of them while another Action flag is still being fought over), a Defend flag a part of them, who then stay. A new flag close to an old one takes its place; a flag that everybody has reached stays until you clear it or place the next Action flag. A click on a crowd of your own robots means the place; only a hurt robot right under the pointer gets a medic flag, and only a damaged building a repair flag |
 | Z, X, C, V, B, N | a building chosen: order the first, second ... unit or hero at once (each button shows its letter). An empty pad: show that building, press again to build it. A hero chosen: use its abilities. A group with heroes in it: the abilities of all of them, hero after hero; anvil and fake flag then wait for a click on the ground |
 | F1, F2 | choose your first / second hero, in the order they were made |
 | Ctrl + 1 ... 9, 0 | make a control group of the robots and heroes that are chosen now. Its sign appears at the top left: the number, the head of the kind it has most of, and how many are in it |
@@ -106,7 +106,8 @@ Tapping Multiplayer asks for a mode. **Classic** is the original game, unchanged
 * "Maps v3": every edge gets as many players as the others (one more at most), and every starting base is the same: the same pads and scrap heaps in the same places, the scrap tucked in beside the headquarters toward the edge. Up to 4 players start in the corners.
 * "Maps v2" (the host's button next to Shuffle): everybody starts at the edge of the map, the corners first, in a base like the original map's, walls and trees included. "Maps v1" spreads the starting places over the whole map as before. With 13 to 16 players on a wide enough map, v2 leaves the corners empty and puts four bases on every edge.
 * The unit limit starts as in the original and rises by 6 with every captured flag. There is no maximum.
-* Every starting base has the same 3 to 5 building pads and the same 3 or 4 scrap heaps, and never a battery. The first neutral flag on
+* In Maps v4 every base has exactly the building pads, turret sites and scrap of the original's bases, in the same places, and every player finds the same number of flags with the same pads, scrap and batteries on the way to the middle. In v2 and v3 a base has 3 to 5 pads and 3 or 4 scrap heaps, the same for everybody.
+* A starting base never has a battery. The first neutral flag on
   the way out of each base always has one. Whoever holds the flag is paid its batteries automatically.
 * Everybody's builders look at the scrap and batteries nearest to a headquarters or resource bank first (on large maps they used to miss them).
 * Teams: tap "No team" in the lobby to pick team 1 to 4 (the host also picks for computers). Team mates start on the same side of the

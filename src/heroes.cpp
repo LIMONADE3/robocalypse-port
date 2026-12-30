@@ -5,12 +5,17 @@
 // Payne reaches twice as far as that, and Warlord himself runs two and a half times as fast.
 #include "rt.h"
 #include <algorithm>
+#include <map>
 #include <vector>
 uint32_t cmd_world();int unit_class(uint32_t);int unit_kind(CPU*,uint32_t);uint32_t unit_of(CPU*,uint32_t);
 enum{PAYNE=1,WARLORD=4};static const int HEAL=15,MANY=4;static const uint32_t TEN=10*4096;   // the game's clock: 4096 a second
 struct Mark{uint32_t h,until;bool self;};static std::vector<Mark> quick,healed;      // who is fast, and (only to show it) who was healed just now
 static std::vector<uint32_t> pending;static bool ours=false;                // leaders whose shout is not the usual one
-int hero_sign(CPU*,uint32_t);void heroes_new_battle(){quick.clear();healed.clear();pending.clear();}
+int hero_sign(CPU*,uint32_t);
+bool flagDefend=false;                         // the flag order being carried out is a Defend order
+static std::map<uint32_t,uint32_t> duty;        // a person's soldier, by handle: the flag he belongs to
+static std::map<uint32_t,uint32_t> chief;       // a person's squad record: that player's record
+void heroes_new_battle(){duty.clear();chief.clear();quick.clear();healed.clear();pending.clear();}
 static uint32_t handle(CPU*c,uint32_t u){static uint32_t t=0;if(!t)t=gmalloc(8);call(c,0x4bf50,{t,u});return R32(t);}
 static uint32_t stats(uint32_t u){return R32(u+0x2c);}static uint32_t now(uint32_t u){return R32(stats(u)+0xb0);}
 static bool take(uint32_t h){auto i=std::find(pending.begin(),pending.end(),h);if(i==pending.end())return false;pending.erase(i);return true;}
@@ -85,7 +90,87 @@ void hero_balance(const std::string&path,std::vector<uint8_t>&b){auto is=[&](con
 #include "match.h"
 #include "newmode.h"
 static bool person(CPU*c,uint32_t p){if(!p)return false;const int id=(int16_t)R16(p+0x178);if(g_new.on)return id>=0&&id<g_new.n&&g_new.s[id].kind==1;if(match::playing())return id>=0&&id<MAXP&&match::lobby().s[id].kind==1;return p==call(c,0x41c54,{});}
-extern "C" void g_1b2fc(CPU*);OVERRIDE(1b2fc){const uint32_t a=A0,map=A1,what=A2,by=A3;if(!person(c,R32(a))){A0=a;A1=map;A2=what;A3=by;g_1b2fc(c);return;}
-  for(uint32_t f=R32(a+0xc38);f!=R32(a+0xc3c);f+=296)if(call(c,0x14910,{f,what})){call(c,0x1cef0,{R32(a+8),f});call(c,0x11230,{R32(a+4),f});call(c,0x17104,{R32(a+12),f});call(c,0x14a5c,{f,map});}
-  A0=a;A1=map;A2=what;A3=by;g_1b2fc(c);}   // nothing of that kind is near any more, so it puts the new one down
-extern "C" void g_14ac0(CPU*);OVERRIDE(14ac0){const uint32_t f=A0,k=R32(f);if((k==3||k==4)&&R32(f+4)>598){const uint32_t b=A1,d=A2,p=A3;if(person(c,p))W32(f+4,598);A0=f;A1=b;A2=d;A3=p;}g_14ac0(c);}
+#ifdef ROBO_TEST
+static uint32_t mine=0;
+void flags_say(CPU*c){if(!mine||!getenv("UNITLOG"))return;std::string q;char z[200];int i=0;for(uint32_t f=R32(mine+0xc38);f!=R32(mine+0xc3c);f+=296,i++){const uint32_t k=R32(f);if(!k)continue;snprintf(z,200," [%d type %d age %d at %d,%d",i,k,R32(f+4),(int)R32(f+12)>>16,(int)(int16_t)R32(f+12));q+=z;snprintf(z,200," t %x %x n %d]",R32(f+16),R32(f+20),(int)(R32(f+0x44)-R32(f+0x40))/4);q+=z;}static std::string was;{const uint32_t S=R32(mine+8);snprintf(z,200," | squads %d jobs",(int)(R32(S+0x204)-R32(S+0x200))/4);q+=z;for(uint32_t j=R32(S+0x148);j!=R32(S+0x14c);j+=20){snprintf(z,200," %x:%d/%d",R32(j)?0u:R32(R32(j+8)),R32(j+16),R32(j+12));q+=z;}}if(q!=was)logf_("MYFLAGS%s",q.c_str());was=q;}
+#endif
+// Who answers a flag. In the original a player's squad has room for eight soldiers, and up to six of those went to a new flag; everybody built
+// after the eighth heard nothing of it, so with a grown army the buttons seemed dead. For people every soldier now belongs to one flag: a new
+// Action flag calls three quarters of the army (half when another one is still being fought over), a new Defend flag a part of it, the nearest first.
+uint32_t cmd_world();uint32_t unit_of(CPU*c,uint32_t h);uint32_t unit_job(uint32_t u);int unit_class(uint32_t u);int unit_kind(CPU*c,uint32_t u);bool units_away(uint32_t h);
+static const int FLAG=296;static const uint32_t DONE=598;
+static int apart(uint32_t p,uint32_t q){return std::max(abs((int)(p>>16)-(int)(q>>16)),abs((int)(int16_t)p-(int)(int16_t)q));}
+static bool busy(uint32_t f){const uint32_t k=R32(f);return k==2||k==5||((k==3||k==4)&&R32(f+4)<DONE);}   // an Action flag that still has something to do
+static uint32_t where(CPU*c,uint32_t f){return call(c,0x1473c,{f});}
+static void lower(CPU*c,uint32_t a,uint32_t f,uint32_t map){call(c,0x1cef0,{R32(a+8),f});call(c,0x11230,{R32(a+4),f});call(c,0x17104,{R32(a+12),f});call(c,0x14a5c,{f,map});}
+extern "C" void g_14a5c(CPU*);OVERRIDE(14a5c){for(auto i=duty.begin();i!=duty.end();)if(i->second==A0)i=duty.erase(i);else ++i;g_14a5c(c);}
+// the soldier goes there now
+static void go(CPU*c,uint32_t S,uint32_t u,uint32_t f){static uint32_t job=0;if(!job)job=gmalloc(16);W32(job,0);W32(job+4,~0u);W32(job+8,f);W32(job+12,~0u);
+  // one of the eight in the squad's own list: his entry there says the same
+  const uint32_t l=R32(S+0x200),n=(R32(S+0x204)-l)/4;for(uint32_t i=0;i<n;i++)if(R32(l+4*i)==u){const uint32_t e=R32(S+0x1d4)+16*i;const int k=(int)R32(e+12);if(k>=0){const uint32_t j=R32(S+0x148)+20*(uint32_t)k;W32(j+16,R32(j+16)-1);}
+      int at=-1;for(uint32_t j=R32(S+0x148),q=0;j!=R32(S+0x14c);j+=20,q++)if(!R32(j)&&R32(j+8)==f){at=(int)q;W32(j+16,R32(j+16)+1);}
+      W32(e,0);W32(e+4,~0u);W32(e+8,f);W32(e+12,(uint32_t)at);}
+  call(c,0x1da64,{u,R32(R32(u+0x28)+0x1c),job,R32(S+0x21c),R32(S+0x210)});}
+static const uint32_t JOB_SOLDIER=0xf8034;
+struct Sol{uint32_t u,h,f;int d,cls;};
+static std::vector<Sol> soldiers(CPU*c,uint32_t me){std::vector<Sol> v;const uint32_t w=cmd_world();if(!w)return v;
+  for(uint32_t q=call(c,0x52e7c,{w+700});q;q=call(c,0x52ee8,{w+700,q}))if(R32(q+780)==me&&unit_job(q)==JOB_SOLDIER&&(int)R32(R32(q+0x2c)+0xc)>0){const uint32_t h=handle(c,q);if(units_away(h))continue;auto i=duty.find(h);v.push_back({q,h,i==duty.end()?0:i->second,0,0});}return v;}
+static void muster(CPU*c,uint32_t a,uint32_t f){const uint32_t S=R32(a+8);auto v=soldiers(c,R32(a));if(v.empty())return;const bool defend=R32(f)==1;std::map<uint32_t,int> has;for(auto&s:v)if(s.f)has[s.f]++;
+  int acts=0,defs=0,on=0;for(uint32_t g=R32(a+0xc38);g!=R32(a+0xc3c);g+=FLAG){if(R32(g)==1){defs++;on+=has[g];}else if(busy(g))acts++;}
+  const int n=(int)v.size(),few=std::min(6,n);const int want=defend?std::max({1,n/2/std::max(1,defs),std::min(6,n/std::max(1,defs))}):std::max(few,acts>1?(n-on)/2:((n-on)*3+3)/4);
+  const uint32_t at=where(c,f);for(auto&s:v){s.d=apart(R32(s.u+0x50),at);s.cls=!s.f||(R32(s.f)!=1&&!busy(s.f))?0:s.f==f?0:(R32(s.f)==1)==defend?1:2;}
+  int got=0;auto take=[&](int cls){while(got<want){Sol*b=nullptr;int bh=0;for(auto&s:v)if(s.cls==cls){const int q=cls==1?has[s.f]:0;if(!b||q>bh||(q==bh&&s.d<b->d)){b=&s;bh=q;}}if(!b||(cls==1&&defend&&got&&bh<=std::max(1,want-1)))return;if(cls==2&&got>=std::max(few,defend?0:n/2))return;
+      if(b->f)has[b->f]--;b->cls=9;b->f=f;duty[b->h]=f;got++;const uint32_t st=R32(b->u+0x2c);call(c,0x427cc,{S,b->u});if((int)R32(st+0xb4)<=0&&(int)R32(st+0xc8)<=0)go(c,S,b->u,f);}};
+  take(0);take(1);if(got<std::max(few,defend?0:n/2))take(2);
+#ifdef ROBO_TEST
+  logf_("MUSTER type %d at %d,%d: %d of %d soldiers, wanted %d (%d on Defend flags, %d Action flags busy)",R32(f),(int)(at>>16),(int)(int16_t)at,got,n,want,on,acts);
+#endif
+}
+static bool oldFlags(){
+#ifdef ROBO_TEST
+  static const bool o=getenv("OLDFLAGS")!=nullptr;return o;
+#else
+  return false;
+#endif
+}
+// a flag was put down: who goes?
+extern "C" void g_1dd94(CPU*);OVERRIDE(1dd94){const uint32_t S=A0,f=A1,k=R32(f);auto i=chief.find(S);if(i==chief.end()||k<1||k>5||oldFlags()){g_1dd94(c);return;}muster(c,i->second,f);}
+// a soldier has nothing to do: back to his flag; a new one joins the flag with the fewest
+extern "C" void g_1e99c(CPU*);OVERRIDE(1e99c){const uint32_t S=A0,u=A1;auto i=chief.find(S);if(i==chief.end()||oldFlags()||unit_job(u)!=JOB_SOLDIER){A0=S;A1=u;g_1e99c(c);return;}const uint32_t a=i->second,h=handle(c,u);
+  auto d=duty.find(h);uint32_t f=d==duty.end()?0:d->second;
+  if(!f){std::map<uint32_t,int> has;for(auto&s:duty)has[s.second]++;int b=1<<30;for(uint32_t g=R32(a+0xc38);g!=R32(a+0xc3c);g+=FLAG)if((R32(g)==1?has[g]<6:busy(g))&&has[g]<b){b=has[g];f=g;}if(f)duty[h]=f;}
+  if(!f){A0=S;A1=u;g_1e99c(c);return;}
+  if(call(c,0x1ce2c,{S,u,R32(R32(u+0x28)+0x1c)}))return;go(c,S,u,f);}
+// What an order is aimed at. A healthy robot or building of one's own is not a target: a click on a crowd means the place, not a medic for that one
+bool flag_heals(CPU*c,uint32_t u,uint32_t at,bool defend){return !defend&&apart(R32(u+0x50),at)<=1&&call(c,0x50644,{R32(u+0x2c)});}
+bool flag_mends(CPU*c,uint32_t b,bool defend){return !defend&&(call(c,0x3a81c,{b})||call(c,0x3a57c,{b}));}
+extern "C" void g_1b2fc(CPU*);OVERRIDE(1b2fc){const uint32_t a=A0,map=A1,what=A2,by=A3;
+#ifdef ROBO_TEST
+  logf_("ORDER a %x player %d person %d what %x %x %x at %x kind %d",a,(int)(int16_t)R16(R32(a)+0x178),person(c,R32(a)),R32(what),R32(what+4),R32(what+8),R32(what+12),R32(what+16));
+  if(person(c,R32(a)))mine=a;
+#endif
+  if(!person(c,R32(a))||oldFlags()){A0=a;A1=map;A2=what;A3=by;g_1b2fc(c);return;}
+  const uint32_t me=R32(a),at=R32(what+12),w=cmd_world();chief[R32(a+8)]=a;const bool defend=flagDefend,aimed=R32(what)||R32(what+4)||R32(what+8);const uint32_t cx=(at>>16)*16+8,cy=(at&0xffff)*16+8;
+  if(const uint32_t u=R32(what))if(call(c,0x49158,{R32(u+780),me})!=1&&!flag_heals(c,u,at,defend)){W32(what,0);if(w){if(!R32(what+4))W32(what+4,call(c,0x3e1c0,{w+836,cx,cy}));if(!R32(what+4)&&!R32(what+8))W32(what+8,call(c,0x3e5c0,{w+836,cx,cy}));}}
+  if(const uint32_t b=R32(what+4))if(call(c,0x49158,{R32(b+48),me})!=1&&!flag_mends(c,b,defend))W32(what+4,0);
+  if(aimed&&!R32(what)&&!R32(what+4)&&!R32(what+8)&&!R32(what+16)){const uint32_t mind=R32(0xfc734),goal=mind?R32(mind+0x14):0;if(goal){const bool own=call(c,0x49158,{me,call(c,R32(R32(goal)),{goal,at})})==0;W32(what+16,own?(defend?1:3):defend?9:2);}}   // the place itself, then
+#ifdef ROBO_TEST
+  const uint32_t kind=R32(what+16);
+#endif
+  for(uint32_t f=R32(a+0xc38);f!=R32(a+0xc3c);f+=FLAG){const uint32_t k=R32(f);if(k&&R32(what+16)!=9&&(call(c,0x14910,{f,what})||(!defend&&(k==3||k==4)&&R32(f+4)>=DONE)))lower(c,a,f,map);}   // the old ones that everybody has reached make room
+  A0=a;A1=map;A2=what;A3=by;g_1b2fc(c);
+#ifdef ROBO_TEST
+  {uint32_t s=A0;logf_("PLACED: %x kind %d",s,kind);flags_say(c);A0=s;}
+#endif
+}   // nothing of that kind is near any more, so it puts the new one down
+// "Clear" left the Defend flags standing. In the original a second order at the same place took such a flag away; here that puts it down anew
+extern "C" void g_1b28c(CPU*);OVERRIDE(1b28c){const uint32_t a=A0,map=A1;if(!person(c,R32(a))||oldFlags()){g_1b28c(c);return;}for(uint32_t f=R32(a+0xc38);f!=R32(a+0xc3c);f+=FLAG)if(R32(f))lower(c,a,f,map);}
+extern "C" void g_14ac0(CPU*);OVERRIDE(14ac0){const uint32_t f=A0,k=R32(f);if((k==3||k==4)&&R32(f+4)>598
+#ifdef ROBO_TEST
+    &&!getenv("OLDFLAGS")
+#endif
+    ){const uint32_t b=A1,d=A2,p=A3;if(person(c,p))W32(f+4,598);A0=f;A1=b;A2=d;A3=p;}g_14ac0(c);
+#ifdef ROBO_TEST
+  if(A0&&k&&getenv("UNITLOG")){const uint32_t s=A0;logf_("FLAG ends: type %d age %d at %d,%d -> %x",k,R32(f+4),(int)R32(f+12)>>16,(int)(int16_t)R32(f+12),s);A0=s;}
+#endif
+}

@@ -198,7 +198,8 @@ void dialog_touch(float&x,float&y){uint32_t l=speech();if(!l||y<hud()||R32(l+12)
 static uint32_t command(const char*name,uint32_t&state,uint32_t&ui){uint32_t m=mission();if(!m||!live())return 0;state=R32(m+0x12a68);if(!state)return 0;uint32_t vt=R32(state);if(vt<0xf7000||vt>0xfc000||R32(vt+8)!=0x57778)return 0;
   ui=R32(state+0x30);uint32_t head=R32(ui+0x2d70);for(uint32_t n=R32(head);n!=head;n=R32(n)){uint32_t e=R32(n+0x88);if(R32(n+0x8c)==1&&e&&R32(e+0x28)&&!strcmp(gs(R32(e+0x28)),name))return R8(e+0x24)?0:e;}return 0;} // +0x24: hidden, e.g. not introduced yet in this mission
 bool cmd_available(CPU*c,const char*name){uint32_t s,u;return command(name,s,u)&&!talking(c);}
-bool cmd_press(CPU*c,const char*name){uint32_t s,u,e=command(name,s,u);if(!e||talking(c))return false;if(!strcmp(name,"Action"))flagKind=CUR_ACTION;else if(!strcmp(name,"Defend"))flagKind=CUR_DEFEND;call(c,0x57778,{s,u,e});return true;}
+static bool cmd_instead(const char*name);
+bool cmd_press(CPU*c,const char*name){uint32_t s,u,e=command(name,s,u);if(talking(c))return false;if(!e)return cmd_instead(name);if(!strcmp(name,"Action"))flagKind=CUR_ACTION;else if(!strcmp(name,"Defend"))flagKind=CUR_DEFEND;call(c,0x57778,{s,u,e});return true;}
 // ---- PC panels. The game draws and hit-tests its four panels from a list. Draw the field first, then the small ones on top,
 // each through an extra projection that shrinks it into its corner; the mouse goes the opposite way in panel_touch().
 extern "C" void g_71b6c(CPU*);extern "C" void g_71c1c(CPU*);extern "C" void g_596a4(CPU*);extern "C" void g_59aa8(CPU*);
@@ -261,10 +262,11 @@ void hover_frame(){if(g_extra)return;hot.swap(hotNext);hotNext.clear();
 // bx,by on the game's own screen, wx,wy from the window's corner, both in game units
 static std::vector<uint32_t> chosen;   // robots chosen by a box or a click, by handle
 // what an Action or Defend order at X,Y would become. The same questions in the same order as the game asks when the click comes (22bd8)
+bool flag_heals(CPU*,uint32_t,uint32_t,bool);bool flag_mends(CPU*,uint32_t,bool);
 static int onto(CPU*c,int X,int Y,bool defend){const uint32_t w=R32(0x103948),me=call(c,0x41c54,{});if(!w||!me)return flagKind;const int tx=X>>4,ty=Y>>4;const uint32_t cx=(uint32_t)(tx*16+8),cy=(uint32_t)(ty*16+8),fog=call(c,0xc0740,{});
   if(!fog||call(c,R32(R32(fog)),{fog,(uint32_t)X,(uint32_t)Y})){
-    if(const uint32_t u=call(c,0x41be8,{(uint32_t)X,(uint32_t)Y,0}))return CUR_FLAG+(call(c,0x49158,{R32(u+780),me})==1?5:7);
-    if(const uint32_t b=call(c,0x3e1c0,{w+836,cx,cy}))return CUR_FLAG+(call(c,0x49158,{R32(b+48),me})==1?5:8);
+    if(const uint32_t u=call(c,0x41be8,{(uint32_t)X,(uint32_t)Y,0})){if(call(c,0x49158,{R32(u+780),me})==1)return CUR_FLAG+5;if(flag_heals(c,u,(uint32_t)tx<<16|(uint16_t)ty,defend))return CUR_FLAG+7;}
+    if(const uint32_t b=call(c,0x3e1c0,{w+836,cx,cy})){if(call(c,0x49158,{R32(b+48),me})==1)return CUR_FLAG+5;if(flag_mends(c,b,defend))return CUR_FLAG+8;}
     if(const uint32_t z=call(c,0x3e5c0,{w+836,cx,cy})){if(call(c,0x40d30,{z}))return CUR_FLAG+6;return CUR_FLAG+(R32(z+0x24)==me?1:2);}}
   const uint32_t mind=R32(0xfc734),goal=mind?R32(mind+0x14):0;if(!goal)return flagKind;const uint32_t at=(uint32_t)tx<<16|(uint16_t)ty,o=call(c,R32(R32(goal)),{goal,at});const bool ours=call(c,0x49158,{me,o})==0;
   if(defend)return ours?CUR_FLAG+1:CUR_FLAG_NOT;if(ours)return CUR_FLAG+3;return CUR_FLAG+(!fog||call(c,R32(R32(fog)),{fog,(uint32_t)X,(uint32_t)Y})?2:4);}
@@ -445,7 +447,7 @@ static std::vector<const Hot*> offers(std::string&win){std::vector<const Hot*> v
 // The key goes straight to the menu's own button code, the same call a finger's release makes, so nothing waits for animations
 // and quick presses can't trip over each other. Units are ordered at once; a building is shown first and made on the second press.
 static bool tapEl(CPU*c,uint32_t el){uint32_t st=R32(mission()+0x12a68);if(!st||!el)return false;call(c,R32(R32(st)+8),{st,R32(st+0x30),el});return true;}
-bool key_offer(CPU*c,int k){if(!live()||paused()||talking(c))return false;if(able_press(c,k))return true;std::string win;auto v=offers(win);if(win.empty())return false;if(k>=(int)v.size())return true;std::string n=v[(size_t)k]->name;
+bool key_offer(CPU*c,int k){if(!live()||paused()||talking(c))return false;if(able_press(c,k))return true;std::string win;auto v=offers(win);if(win.empty())return false;if(k>=(int)v.size())return false;std::string n=v[(size_t)k]->name;
   if(g_verbose){std::string all;for(auto*h:v)all+=" "+h->name;logf_("key %d in %s:%s",k,win.c_str(),all.c_str());}
   static std::string last;static uint64_t at=0;bool again=last==n&&now_ns()-at<4000000000ull;last=n;at=now_ns();tapEl(c,v[(size_t)k]->b);if(win=="HeroSelectedState")return true;
   if(win=="ConstrSlotState"&&!again)return true;
@@ -466,6 +468,9 @@ static std::vector<const Hot*> heroButtons(){std::vector<const Hot*> v;std::set<
   for(auto*h:v){const std::string&n=h->name;if(std::find(heroOrder.begin(),heroOrder.end(),n)==heroOrder.end())heroOrder.push_back(n);}
   std::vector<const Hot*> o;for(auto&n:heroOrder)for(auto*h:v)if(n==h->name){o.push_back(h);break;}return o;}
 bool key_hero(CPU*c,int k){if(!live()||paused()||talking(c))return false;auto v=heroButtons();if(k<(int)v.size())chosen.clear();if(k<(int)v.size())press(v[(size_t)k]->name.c_str());return true;}
+// Action or Defend by key while the other one is about to be placed, or while something is chosen that hides the two buttons: close that first
+static bool cmd_instead(const char*name){if(!live()||paused()||!presses.empty()||!strcmp(name,"ClearAll"))return false;const uint32_t st=R32(mission()+0x12a68),vt=st?R32(st):0;
+  if(vt==0xf8a64&&flagKind==(strcmp(name,"Action")?CUR_DEFEND:CUR_ACTION))return true;if(!button("MissionMap","Clear"))return false;press("Clear");press(name);return true;}
 // Escape: the X at the right edge, while there is one
 bool key_close(CPU*c){if(!live()||paused()||talking(c))return false;if(attack_armed(c)){armed=0;return true;}bool had=!chosen.empty();chosen.clear();if(!button("MissionMap","Clear"))return had;if(presses.empty())press("Clear");return true;}
 // H: look at the headquarters and choose it

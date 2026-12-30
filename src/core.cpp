@@ -47,7 +47,15 @@ CPU*new_cpu(uint32_t st){CPU*c=(CPU*)calloc(1,sizeof(CPU));uint32_t s=gmalloc(st
 uint32_t call(CPU*c,uint32_t fn,std::initializer_list<uint32_t> a){CPU s=*c;int i=0;uint32_t n=(uint32_t)a.size();
   c->r[13]=(c->r[13]-(n>4?4*(n-4):0))&~7u;
   for(uint32_t v:a){if(i<4)c->r[i]=v;else W32(c->r[13]+4*(i-4),v);i++;}
-  c->r[14]=0xdead0000;calli(c,fn);uint32_t r=c->r[0];uint32_t r1=c->r[1];*c=s;c->r[1]=r1;return r;}
+  c->r[14]=0xdead0000;calli(c,fn);uint32_t r=c->r[0];
+#ifdef ROBO_TEST
+  static const bool old=getenv("OLDR1")!=nullptr;const uint32_t r1=c->r[1];
+#endif
+  *c=s;
+#ifdef ROBO_TEST
+  if(old)c->r[1]=r1;
+#endif
+  return r;}   // every register as before: a hook that asked something and then lets the game go on must not change its arguments
 void cxx_init();void objc_init();void libc_init();
 static std::vector<uint8_t> exe;
 int game_main(const std::string&ipa){

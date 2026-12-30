@@ -5583,10 +5583,11 @@ r[1]=r[4];
 r[14]=0xe61cu;f_52ee8(c);
 {uint32_t x=r[0],y=0x0u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;r[4]=t;}
 if(Z){goto L_e6ac;}
-L_e624: r[3]=R32(r[4]+0x2f0u);
+L_e624: if(k_e624(c))goto L_e630;
+r[3]=R32(r[4]+0x2f0u);
 {uint32_t x=r[3],y=0x0u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
 if(!Z){goto L_e60c;}
-r[0]=R32(r[4]+0x308u);
+L_e630: r[0]=R32(r[4]+0x308u);
 r[1]=R32(r[5]+0x3cu);
 r[14]=0xe63cu;f_49158(c);
 {uint32_t x=r[0],y=0x1u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
@@ -5743,10 +5744,11 @@ r[1]=r[4];
 r[14]=0xe61cu;f_52ee8(c);
 {uint32_t x=r[0],y=0x0u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;r[4]=t;}
 if(Z){goto L_e6ac;}
-L_e624: r[3]=R32(r[4]+0x2f0u);
+L_e624: if(k_e624(c))goto L_e630;
+r[3]=R32(r[4]+0x2f0u);
 {uint32_t x=r[3],y=0x0u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}
 if(!Z){goto L_e60c;}
-r[0]=R32(r[4]+0x308u);
+L_e630: r[0]=R32(r[4]+0x308u);
 r[1]=R32(r[5]+0x3cu);
 r[14]=0xe63cu;f_49158(c);
 {uint32_t x=r[0],y=0x1u,t;t=x-y;C=x>=y;V=((x^y)&(x^t))>>31;N=t>>31;Z=!t;}

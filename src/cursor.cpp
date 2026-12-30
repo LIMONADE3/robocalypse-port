@@ -56,14 +56,20 @@ static bool own_icon(int kind,int dot,float size,Pointer&q){int x0=kind==CUR_ACT
 // The sign that a click would put down, as the game draws it, held by four brackets in the player's colour: that is what makes it the pointer.
 // kind 9, no defending here: the grey shield, crossed out
 bool flag_picture(int kind,std::vector<uint8_t>&out,int&w,int&h,int&ax,int&ay);
-static bool order_sign(int kind,int px,uint32_t team,Pointer&q){const bool no=kind==9;std::vector<uint8_t> b;int w,h,ax,ay;if(!flag_picture(no?1:kind,b,w,h,ax,ay))return false;const bool points=h>w+5;   // an arrow that points at the spot, or a round sign on it
+// three quarters of the game's own pixel size; a whole number of screen pixels when one is close, so that it stays sharp
+static float sign_px(float k){const float p=std::max(1.f,k*.75f),r=roundf(p);return fabsf(p-r)<.3f?r:p;}
+static bool order_sign(int kind,float px,uint32_t team,Pointer&q){const bool no=kind==9;std::vector<uint8_t> b;int w,h,ax,ay;if(!flag_picture(no?1:kind,b,w,h,ax,ay))return false;const bool points=h>w+5;   // an arrow that points at the spot, or a round sign on it
   const int M=4,gw=w+2*M,gh=h+2*M;std::vector<uint8_t> g((size_t)gw*gh*4,0);auto set=[&](int x,int y,uint32_t c){if(x<0||y<0||x>=gw||y>=gh)return;uint8_t*o=&g[4*((size_t)y*gw+x)];o[0]=(uint8_t)(c>>16);o[1]=(uint8_t)(c>>8);o[2]=(uint8_t)c;o[3]=255;};
   uint32_t t=0,l=0;for(int i=0;i<3;i++){const int c=team>>(8*i)&255;t|=(uint32_t)std::min(255,c+50)<<(16-8*i);l|=(uint32_t)std::min(255,c+130)<<(16-8*i);}if(std::max(t>>16,std::max(t>>8&255,t&255))<150){t=0xb4bcc4;l=0xf4f8fa;}if(no){t=0xe03018;l=0xff9070;}
   const int L=5;for(int pass=0;pass<2;pass++)for(int cx=0;cx<2;cx++)for(int cy=0;cy<2;cy++){auto at=[&](int x,int y,uint32_t c){x+=1;y+=1;const int X=cx?gw-1-x:x,Y=cy?gh-1-y:y;if(!pass){for(int j=-1;j<2;j++)for(int i=-1;i<2;i++)set(X+i,Y+j,0x0a0d10);}else set(X,Y,c);};for(int i=0;i<L;i++){at(i,0,cy?t:l);at(0,i,cy?t:l);}}
   for(int y=0;y<h;y++)for(int x=0;x<w;x++){const uint8_t*p=&b[4*((size_t)y*w+x)];if(p[3]<128)continue;if(no){const uint32_t v=(p[0]*3u+p[1]*4u+p[2])/11;set(x+M,y+M,v<<16|v<<8|v);}else set(x+M,y+M,(uint32_t)p[0]<<16|(uint32_t)p[1]<<8|p[2]);}
   if(no)for(int pass=0;pass<2;pass++)for(int i=0;i<13;i++)for(int s=0;s<2;s++){const int x=M+w/2-6+(s?12-i:i),y=M+5+i;if(!pass){for(int j=-1;j<2;j++)for(int k=-1;k<3;k++)set(x+k,y+j,0x200000);}else{set(x,y,0xff4030);set(x+1,y,0xe02010);}}
-  q.w=gw*px;q.h=gh*px;q.hx=(M+ax+.5f)*px;q.hy=points?(M+std::min(ay,h)-1)*(float)px:(M+ay+.5f)*px;q.px.resize((size_t)q.w*q.h*4);for(int y=0;y<q.h;y++)for(int x=0;x<q.w;x++)memcpy(&q.px[4*((size_t)y*q.w+x)],&g[4*((size_t)(y/px)*gw+x/px)],4);return true;}
-Pointer cursor_make(int kind,int dot,float size,uint32_t team){if(kind>CUR_FLAG&&kind<=CUR_FLAG_NOT){Pointer o;if(order_sign(kind-CUR_FLAG,std::max(1,(int)lrintf(dot*size*1.5f)),team,o))return o;kind=kind==CUR_FLAG+5?CUR_ENEMY:kind==CUR_FLAG+1||kind==CUR_FLAG_NOT?CUR_DEFEND:CUR_ACTION;}
+  q.w=(int)ceilf(gw*px);q.h=(int)ceilf(gh*px);q.hx=(M+ax+.5f)*px;q.hy=points?(M+std::min(ay,h)-1)*px:(M+ay+.5f)*px;q.px.assign((size_t)q.w*q.h*4,0);
+  for(int y=0;y<q.h;y++)for(int x=0;x<q.w;x++){const float x0=x/px,x1=(x+1)/px,y0=y/px,y1=(y+1)/px;float v[4]={0,0,0,0},all=0;   // what lies under this pixel, by area
+    for(int j=(int)y0;j<gh&&j<y1-1e-4f;j++)for(int i=(int)x0;i<gw&&i<x1-1e-4f;i++){const float f=(std::min(x1,i+1.f)-std::max(x0,(float)i))*(std::min(y1,j+1.f)-std::max(y0,(float)j));if(f<=0)continue;const uint8_t*o=&g[4*((size_t)j*gw+i)];const float al=f*o[3]/255;for(int k=0;k<3;k++)v[k]+=al*o[k];v[3]+=al;all+=f;}
+    if(v[3]<=0)continue;uint8_t*o=&q.px[4*((size_t)y*q.w+x)];for(int k=0;k<3;k++)o[k]=(uint8_t)lrintf(v[k]/v[3]);o[3]=(uint8_t)lrintf(255*v[3]/std::max(all,1e-6f));}
+  return true;}
+Pointer cursor_make(int kind,int dot,float size,uint32_t team){if(kind>CUR_FLAG&&kind<=CUR_FLAG_NOT){Pointer o;if(order_sign(kind-CUR_FLAG,sign_px(dot*size*1.5f),team,o))return o;kind=kind==CUR_FLAG+5?CUR_ENEMY:kind==CUR_FLAG+1||kind==CUR_FLAG_NOT?CUR_DEFEND:CUR_ACTION;}
   if(kind==CUR_ACTION||kind==CUR_DEFEND){Pointer o;if(own_icon(kind,dot,size,o))return o;}
   const float G=.8f*size;const int F=8;Pointer a=smooth(kind,G*F,team),q;const int n=a.w/F;q.w=q.h=n*dot;q.hx=(floorf(a.hx/F)+.5f)*dot;q.hy=(floorf(a.hy/F)+.5f)*dot;q.px.assign((size_t)q.w*q.h*4,0);
   for(int y=0;y<n;y++)for(int x=0;x<n;x++){float c[3]={0,0,0},A=0;for(int j=0;j<F;j++)for(int i=0;i<F;i++){const uint8_t*p=&a.px[4*((size_t)(y*F+j)*a.w+x*F+i)];for(int k=0;k<3;k++)c[k]+=p[k]*(p[3]/255.f);A+=p[3]/255.f;}if(A<F*F*.5f)continue;

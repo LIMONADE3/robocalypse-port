@@ -6,6 +6,9 @@
 #include "rt.h"
 #include "newmode.h"
 #include <vector>
+#ifdef ROBO_TEST
+#include <unistd.h>
+#endif
 #include <string>
 #include <string.h>
 #include <stdarg.h>
@@ -56,7 +59,13 @@ extern "C" void g_137c0(CPU*);OVERRIDE(137c0){const uint32_t o=A0,d=A1,p=A2;if(!
       if(!k.drops.empty()){std::vector<std::pair<int,size_t>> v[2];for(size_t i=0;i<k.was.size();i++){int near=9999;for(uint32_t q:k.drops)near=std::min(near,apart(q,k.was[i].at));v[k.was[i].scrap].push_back({near,i});}
         const size_t many=(int)R32(p+292)>150&&mind(p).thinks?0:4;for(int w=0;w<2;w++){std::sort(v[w].begin(),v[w].end());for(size_t i=0;i<v[w].size()&&i<(w?10:many);i++)k.ok.push_back(k.was[v[w][i].second].d);}}}}
   k.now.push_back({d,(uint32_t)R16(d+8)<<16|R16(d+10),(int)R32(d+0x1c)>0});if(!k.ok.empty()&&std::find(k.ok.begin(),k.ok.end(),d)==k.ok.end())return;A0=o;A1=d;A2=p;g_137c0(c);}
-extern "C" void g_c8b0(CPU*);OVERRIDE(c8b0){const uint32_t me=A0;g_c8b0(c);if(!g_new.on||!me)return;const uint32_t p=R32(me+8),w=R32(me+0xc);if(!p||!w||!newAI(p))return;mind(p).thinks=true;
+extern "C" void g_c8b0(CPU*);OVERRIDE(c8b0){const uint32_t me=A0;
+#ifdef ROBO_TEST
+  // a person takes over the local player's army (file /tmp/takeover)
+  static const int at=getenv("TAKEAT")?atoi(getenv("TAKEAT")):0;if(at&&g_new.on&&(int)newmode_ticks()>=at&&me&&R32(me+8)){const int id=(int16_t)R16(R32(me+8)+0x178);if(id>=0&&id<2){if(g_new.s[id].kind!=1)logf_("TAKEOVER of %d at %d",id,(int)newmode_ticks());g_new.s[id].kind=1;return;}}   // the same on every device
+  if(!at){static bool took=false;if(!took&&g_new.on&&!access("/tmp/takeover",0)){took=true;g_new.s[g_new.local].kind=1;for(auto&o:mind(R32(me+8)).out)(void)o;logf_("TAKEOVER at %d",(int)newmode_ticks());}if(took&&me&&R32(me+8)&&((int16_t)R16(R32(me+8)+0x178)==g_new.local||getenv("TAKEALL")))return;}
+#endif
+  g_c8b0(c);if(!g_new.on||!me)return;const uint32_t p=R32(me+8),w=R32(me+0xc);if(!p||!w||!newAI(p))return;mind(p).thinks=true;
   const uint32_t t=newmode_ticks()+(uint32_t)(int16_t)R16(p+0x178)*7;if(t%30)return;                      // twice a second, not everybody in the same step
   // what there is
   int n[4]={0,0,0,0},heroes=0;for(uint32_t u=call(c,0x52e7c,{w+700});u;u=call(c,0x52ee8,{w+700,u})){if(R32(u+780)!=p)continue;int k=unit_class(u);if(!k)heroes++;else n[k==3?BUILDER:k==2?MEDIC:(int)call(c,0x4fe34,{u+0x2bc})&3]++;}

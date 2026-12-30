@@ -330,12 +330,10 @@ void mapseat(GenMap&m,const int*owner){if(!m.plan.seats.empty()){seat4(m,owner);
     finish(m,FW,FH,z,zc,sec,cnt);}
 // v4: nothing is a mirror image of something else
 static void seat4(GenMap&m,const int*owner){const auto&q=m.plan;const int FW=q.W,FH=q.H,N=(int)q.seats.size();const auto&blk=m.blk;m.gameplay.clear();m.marks.clear();Bytes z;std::vector<Bytes> sec(8);uint32_t cnt[8]={0};auto rec=[&](int k,std::initializer_list<int> v,uint32_t sz){cnt[k]++;for(int i:v)p4(sec[k],(uint32_t)i);p4(sec[k],sz);};
-    // a base nobody starts in can be somebody's closest flag too: then it has the battery
-    bool bat[MAPPLACES]={};for(int b=0;b<N;b++){if(owner[b]<1)continue;GenMap::Pos st=q.seats[(size_t)b].bt[2];std::vector<int> ds((size_t)FW*FH,-1),qu{st.y*FW+st.x};ds[qu[0]]=0;for(size_t i=0;i<qu.size();i++){int x=qu[i]%FW,y=qu[i]/FW;for(int k=0;k<4;k++){int X=x+D4[2*k],Y=y+D4[2*k+1];if(X<0||Y<0||X>=FW||Y>=FH||ds[(size_t)Y*FW+X]>=0||blk[(size_t)Y*FW+X])continue;ds[(size_t)Y*FW+X]=ds[qu[i]]+1;qu.push_back(Y*FW+X);}}
-      int bd=1<<30,bi=-1;for(auto&f:q.flags){int d=ds[(size_t)f.y*FW+f.x];if(d>=0)bd=std::min(bd,d);}for(int i=0;i<N;i++){if(owner[i]>0)continue;auto f=q.seats[(size_t)i].bt[1];int d=ds[(size_t)f.y*FW+f.x];if(d>=0&&d<bd){bd=d;bi=i;}}if(bi>=0)bat[bi]=true;}
-    std::vector<Pt> zc;auto zone=[&](GenMap::Pos c,int ow){p4(z,(uint32_t)c.x);p4(z,(uint32_t)c.y);p4(z,(uint32_t)ow);zc.push_back({c.x,c.y});};for(int i=0;i<N;i++)zone(q.seats[(size_t)i].bt[1],std::max(0,owner[i]));for(auto&f:q.flags)zone(f,0);
-    for(int i=0;i<N;i++){const auto&t=q.seats[(size_t)i];const int ow=std::max(0,owner[i]);if(ow){rec(0,{t.bt[0].x,t.bt[0].y,1,2,ow,1},28);for(int j=2;j<4;j++)rec(1,{0,t.bt[j].x,t.bt[j].y,3,3,ow,0,1},36);}
-      if(bat[i]){rec(2,{t.bb.x,t.bb.y,3,10,0,1},28);m.marks.push_back({t.bb.x,t.bb.y,3});}for(auto&d:t.bp)rec(4,{d.x,d.y,0,5,0,0},28);for(auto&d:t.bg){rec(2,{d.x,d.y,0,1,0,1},28);m.marks.push_back({d.x,d.y,0});}}
+    // a base nobody starts in is empty land: a flag and pads there would be extra for its neighbours
+    std::vector<Pt> zc;auto zone=[&](GenMap::Pos c,int ow){p4(z,(uint32_t)c.x);p4(z,(uint32_t)c.y);p4(z,(uint32_t)ow);zc.push_back({c.x,c.y});};for(int i=0;i<N;i++)if(owner[i]>0)zone(q.seats[(size_t)i].bt[1],owner[i]);for(auto&f:q.flags)zone(f,0);
+    for(int i=0;i<N;i++){const auto&t=q.seats[(size_t)i];const int ow=owner[i];if(ow<1)continue;rec(0,{t.bt[0].x,t.bt[0].y,1,2,ow,1},28);for(int j=2;j<4;j++)rec(1,{0,t.bt[j].x,t.bt[j].y,3,3,ow,0,1},36);
+      for(auto&d:t.bp)rec(4,{d.p.x,d.p.y,d.t,d.t?15:5,0,0},28);for(auto&d:t.bg){rec(2,{d.x,d.y,0,1,0,1},28);m.marks.push_back({d.x,d.y,0});}}
     for(auto&o:q.deps){rec(2,{o.p.x,o.p.y,o.t,o.t?10:1,0,1},28);m.marks.push_back({o.p.x,o.p.y,o.t});}for(auto&o:q.pads)rec(4,{o.p.x,o.p.y,o.t,o.t?15:5,0,0},28);
     for(auto&o:q.picks)pickup(sec[6],cnt[6],o.p.x,o.p.y,o.t);
     finish(m,FW,FH,z,zc,sec,cnt);}

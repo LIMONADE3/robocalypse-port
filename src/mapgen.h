@@ -8,7 +8,7 @@ struct GenMap{struct Mark{int x,y,t;};int w=0,h=0,cw=0,ch=0,score=0,newTiles=0;s
   // everything that is needed to give the eight starting places to players, without making the map again
   struct Pos{int x,y;};struct Thing{Pos p;int t;};struct Plan{int W=0,H=0,B=2;bool rot=false;std::vector<Pos> flags,bt[4],bp[4],bg[4];Pos bb[4];std::vector<Thing> deps,pads,picks;std::vector<uint8_t> limits,pic,head0,head1;
     // v4: no mirror images, every starting place and thing by itself (flags, deps, pads, picks: only what nobody owns at first)
-    struct Seat{Pos bt[4],bb;std::vector<Pos> bp,bg;};std::vector<Seat> seats;}plan;
+    struct Seat{Pos bt[4];std::vector<Thing> bp;std::vector<Pos> bg;};std::vector<Seat> seats;}plan;
   int places=0;Pos start[MAPPLACES];};                    // where the headquarters stand
 // owner[place] = player 1..16 or 0: fills in gameplay, marks and the two small pictures
 void mapseat(GenMap&m,const int*owner);

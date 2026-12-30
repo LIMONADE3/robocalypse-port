@@ -4728,6 +4728,7 @@ void h__objc_empty_vtable(CPU*);
 int k_b2cc(CPU*);
 int k_b610(CPU*);
 int k_e5c4(CPU*);
+int k_e624(CPU*);
 int k_20d7c(CPU*);
 int k_20f48(CPU*);
 int k_212fc(CPU*);
